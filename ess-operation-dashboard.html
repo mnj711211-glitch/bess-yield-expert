@@ -806,6 +806,8 @@ select option{background:var(--surface2);}
           <p>一位技師一橫排，往右看完整一週；資料與「維運排程管理」共用同一批工單</p>
           <div class="ph-actions">
             <button class="btn-p" onclick="openAddEvent()">＋ 新增工單</button>
+            <button class="btn-s" onclick="downloadStaffGridImage()"
+                    title="把本週班表存成圖片，方便貼到 LINE 或簡報">⬇ 下載圖片</button>
           </div>
         </div>
         <div class="sg-nav">
@@ -3487,6 +3489,164 @@ function renderStaffGrid() {
   });
   html += `</div>`;
   wrap.innerHTML = html;
+}
+
+// ═══ 人員週班表匯出 JPG ═══
+// 不用 html2canvas：畫面上的字為了塞進網頁刻意做小，直接截圖會看不清楚。
+// 自己用 canvas 重畫一份，字級、欄寬、留白都另外設定，貼到 LINE 或簡報才讀得了。
+function downloadStaffGridImage() {
+  const techs = getTechnicians();
+  if (!techs.length) { showToast('⚠️ 沒有技師資料，無法產生圖片', 4000); return; }
+
+  const WD = ['日', '一', '二', '三', '四', '五', '六'];
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const todayIso = iso(new Date());
+  const days = [];
+  for (let i = 0; i < 7; i++) { const d = new Date(staffWeekStart); d.setDate(d.getDate() + i); days.push(d); }
+
+  // ── 尺寸（放大版）──
+  const F = { title: 34, sub: 19, head: 22, name: 22, item: 19, note: 16, foot: 15 };
+  const PAD = 28, NAME_W = 190, COL_W = 232, HEAD_H = 62, TITLE_H = 104, FOOT_H = 46;
+  const ITEM_H = 34, NOTE_H = 24, CELL_PAD = 12, MIN_ROW = 76;
+
+  // 每位技師該週的工作，決定列高
+  const cellData = techs.map(t => days.map(d => {
+    const di = iso(d);
+    return EVENTS.filter(e => e.date === di && (e.person || '') === t)
+                 .map(e => ({ site: e.site || '未指定案場', note: e.note || '' }));
+  }));
+  const rowH = cellData.map(row => {
+    const h = Math.max(...row.map(items =>
+      items.reduce((a, it) => a + ITEM_H + (it.note ? NOTE_H : 0), 0)));
+    return Math.max(MIN_ROW, h + CELL_PAD * 2);
+  });
+
+  const W = PAD * 2 + NAME_W + COL_W * 7;
+  const H = PAD * 2 + TITLE_H + HEAD_H + rowH.reduce((a, b) => a + b, 0) + FOOT_H;
+
+  const cv = document.createElement('canvas');
+  const dpr = 2;                       // 2 倍解析度，縮放或列印才不會糊
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d');
+  g.scale(dpr, dpr);
+  const FONT = '"Microsoft JhengHei","Noto Sans TC",sans-serif';
+
+  g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, W, H);
+
+  // ── 標題 ──
+  let y = PAD;
+  g.fillStyle = '#1A5632';
+  g.font = `bold ${F.title}px ${FONT}`;
+  g.textBaseline = 'top';
+  g.fillText('人員週班表', PAD, y);
+  g.fillStyle = '#5A6156';
+  g.font = `${F.sub}px ${FONT}`;
+  const label = `${days[0].getFullYear()} 年 ${days[0].getMonth() + 1}/${days[0].getDate()} － ${days[6].getMonth() + 1}/${days[6].getDate()}`;
+  g.fillText(label, PAD, y + F.title + 12);
+  g.font = `${F.sub}px ${FONT}`;
+  const comp = '綠源科技股份有限公司';
+  g.fillText(comp, W - PAD - g.measureText(comp).width, y + F.title + 12);
+
+  y = PAD + TITLE_H;
+  const x0 = PAD;
+
+  // ── 表頭 ──
+  g.fillStyle = '#1A5632';
+  g.fillRect(x0, y, NAME_W + COL_W * 7, HEAD_H);
+  g.fillStyle = '#FFFFFF';
+  g.font = `bold ${F.head}px ${FONT}`;
+  g.textAlign = 'center';
+  g.fillText('技師', x0 + NAME_W / 2, y + (HEAD_H - F.head) / 2);
+  days.forEach((d, i) => {
+    const cx = x0 + NAME_W + COL_W * i + COL_W / 2;
+    const isToday = iso(d) === todayIso;
+    if (isToday) { g.fillStyle = '#E0A33F'; g.fillRect(x0 + NAME_W + COL_W * i, y, COL_W, HEAD_H); }
+    const weekend = d.getDay() === 0 || d.getDay() === 6;
+    g.fillStyle = isToday ? '#1A2B1F' : (weekend ? '#FFD9D4' : '#FFFFFF');
+    g.font = `bold ${F.head}px ${FONT}`;
+    g.fillText(`${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`, cx, y + (HEAD_H - F.head) / 2);
+  });
+  y += HEAD_H;
+
+  // ── 資料列 ──
+  techs.forEach((t, ri) => {
+    const h = rowH[ri];
+    // 技師欄
+    g.fillStyle = '#EEF5F0';
+    g.fillRect(x0, y, NAME_W, h);
+    g.fillStyle = '#1B2118';
+    g.font = `bold ${F.name}px ${FONT}`;
+    g.textAlign = 'center';
+    g.fillText(t, x0 + NAME_W / 2, y + (h - F.name) / 2);
+
+    days.forEach((d, ci) => {
+      const cx = x0 + NAME_W + COL_W * ci;
+      const isToday = iso(d) === todayIso;
+      const weekend = d.getDay() === 0 || d.getDay() === 6;
+      g.fillStyle = isToday ? 'rgba(224,163,63,.13)' : (weekend ? '#FAFBFA' : '#FFFFFF');
+      g.fillRect(cx, y, COL_W, h);
+
+      let iy = y + CELL_PAD;
+      g.textAlign = 'left';
+      cellData[ri][ci].forEach(it => {
+        g.fillStyle = '#E6F0EA';
+        g.fillRect(cx + 8, iy, COL_W - 16, ITEM_H - 6);
+        g.fillStyle = '#1A5632';
+        g.font = `600 ${F.item}px ${FONT}`;
+        g.fillText(_fitText(g, it.site, COL_W - 28), cx + 16, iy + 5);
+        iy += ITEM_H;
+        if (it.note) {
+          g.fillStyle = '#5A6156';
+          g.font = `${F.note}px ${FONT}`;
+          g.fillText(_fitText(g, it.note, COL_W - 28), cx + 16, iy - 2);
+          iy += NOTE_H;
+        }
+      });
+    });
+    y += h;
+  });
+
+  // ── 格線（最後畫，壓在色塊上才清楚）──
+  g.strokeStyle = '#C9DACF'; g.lineWidth = 1;
+  const top = PAD + TITLE_H, bottom = y;
+  for (let i = 0; i <= 7; i++) {
+    const x = x0 + NAME_W + COL_W * i;
+    g.beginPath(); g.moveTo(x + .5, top); g.lineTo(x + .5, bottom); g.stroke();
+  }
+  g.beginPath(); g.moveTo(x0 + .5, top); g.lineTo(x0 + .5, bottom); g.stroke();
+  let ly = top + HEAD_H;
+  g.beginPath(); g.moveTo(x0, top + .5); g.lineTo(x0 + NAME_W + COL_W * 7, top + .5); g.stroke();
+  g.beginPath(); g.moveTo(x0, ly + .5); g.lineTo(x0 + NAME_W + COL_W * 7, ly + .5); g.stroke();
+  rowH.forEach(h => {
+    ly += h;
+    g.beginPath(); g.moveTo(x0, ly + .5); g.lineTo(x0 + NAME_W + COL_W * 7, ly + .5); g.stroke();
+  });
+
+  // ── 頁尾 ──
+  g.fillStyle = '#868D81';
+  g.font = `${F.foot}px ${FONT}`;
+  g.textAlign = 'left';
+  const stamp = new Date().toLocaleString('zh-TW', { hour12: false });
+  g.fillText(`產製時間：${stamp}`, PAD, bottom + 14);
+
+  // ── 存檔（JPEG 要先鋪白底，否則透明處會變黑）──
+  cv.toBlob(blob => {
+    if (!blob) { showToast('⚠️ 圖片產生失敗', 4000); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `人員週班表_${iso(days[0])}_${iso(days[6])}.jpg`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    showToast('✅ 已下載本週班表圖片', 2500);
+  }, 'image/jpeg', 0.95);
+}
+
+// 文字超出欄寬就截斷加省略號，避免壓到隔壁欄
+function _fitText(g, text, maxW) {
+  if (g.measureText(text).width <= maxW) return text;
+  let t = text;
+  while (t.length > 1 && g.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+  return t + '…';
 }
 
 // 從人員週班表的某個「日期 × 人員」格子點 ＋，開新增工單視窗並預填日期/負責技師
