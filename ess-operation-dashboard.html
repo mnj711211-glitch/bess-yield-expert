@@ -1156,6 +1156,10 @@ select option{background:var(--surface2);}
       <button id="sd-drive-btn" class="btn-p" style="font-size:12px;padding:6px 12px"
               onclick="connectDrive()">🔗 連結 Google 雲端硬碟</button>
       <span id="sd-drive-state" style="font-size:11.5px;color:var(--text3)">上傳前請先連結一次，之後一小時內免重複授權。</span>
+      <a id="sd-folder-link" href="#" target="_blank" rel="noopener"
+         style="margin-left:auto;font-size:12px;font-weight:600;color:var(--brand,#0a7d3f);
+                text-decoration:none;padding:6px 10px;border:1px solid var(--brand,#0a7d3f);
+                border-radius:6px;white-space:nowrap">📁 開啟雲端資料夾 ↗</a>
     </div>
     <div class="mbody" id="sd-body" style="min-height:160px">
       <div style="text-align:center;padding:40px;color:var(--text3)">載入中…</div>
@@ -1612,7 +1616,7 @@ function openSiteDocs(id) {
   // 開窗後再抓一次該案場最新索引，避免看到過期資料
   if (typeof db !== 'undefined' && db) {
     db.collection('site_docs').doc(sdCurrentSiteId).get()
-      .then(doc => { SITE_DOCS[sdCurrentSiteId] = doc.exists ? (doc.data() || {}) : {}; renderSiteDocs(); })
+      .then(doc => { SITE_DOCS[sdCurrentSiteId] = doc.exists ? (doc.data() || {}) : {}; renderSiteDocs(); resolveSiteFolders(); })
       .catch(err => console.warn('[site_docs] 讀取失敗', err));
   }
 }
@@ -1628,15 +1632,29 @@ function renderSiteDocs() {
     ? '<span style="color:#1a9e5c;font-size:16px;font-weight:700" title="已上傳">✓</span>'
     : '<span style="color:var(--text3);font-size:16px" title="尚未上傳">○</span>';
 
-  const fileList = (files, indent) => files.length
+  const fileList = (files, indent, key) => files.length
     ? files.map(f => `<div style="display:flex;align-items:center;gap:8px;padding:3px 0 3px ${indent}px;font-size:12px">
           <a href="${esc(f.url)}" target="_blank" rel="noopener"
              style="color:var(--brand,#0a7d3f);text-decoration:none;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
              title="${esc(f.name)}">📄 ${esc(f.name)}</a>
           <span style="color:var(--text3);font-size:11px;flex-shrink:0">${esc(kb(f.size))}</span>
           <span style="color:var(--text3);font-size:11px;flex-shrink:0">${esc((f.at || '').slice(0, 10))}</span>
+          <button type="button" title="移除這個檔案（移到雲端硬碟垃圾桶，30 天內可還原）"
+                  onclick="removeSiteDoc('${esc(key)}', '${esc(f.driveId || '')}', '${esc(f.at || '')}')"
+                  style="flex-shrink:0;background:none;border:1px solid transparent;border-radius:5px;
+                         color:#c0392b;font-size:12px;padding:1px 6px;cursor:pointer"
+                  onmouseover="this.style.borderColor='#e6b0aa'" onmouseout="this.style.borderColor='transparent'">🗑</button>
         </div>`).join('')
     : `<div style="padding:3px 0 3px ${indent}px;font-size:12px;color:var(--text3)">尚未上傳</div>`;
+
+  // 分類資料夾的捷徑：上傳過（或連結雲端後查到）才知道資料夾 ID
+  const folders = d._folders || {};
+  const folderBtn = key => folders[key]
+    ? `<a href="${esc(driveFolderUrl(folders[key]))}" target="_blank" rel="noopener"
+          title="在雲端硬碟開啟這個分類的資料夾"
+          style="font-size:11px;color:var(--text2);text-decoration:none;white-space:nowrap">📁 資料夾</a>`
+    : '';
+  updateSdFolderLink();
 
   // 上傳到 Google 雲端硬碟。未完成 Drive 設定時顯示「未設定」而不是可按的按鈕。
   const uploadBtn = key => driveConfigured()
@@ -1654,6 +1672,7 @@ function renderSiteDocs() {
         ${mark(catDone(d, c))}
         <strong style="font-size:13px;flex:1">${c.code} ${esc(c.name)}</strong>
         <span style="font-size:11px;color:var(--text3)">${total ? total + ' 個檔案' : ''}</span>
+        ${folderBtn(c.code)}
         ${c.subs ? '' : uploadBtn(c.code)}
       </div>`;
 
@@ -1670,12 +1689,13 @@ function renderSiteDocs() {
                 ${mark(files.length > 0)}
                 <span style="font-size:12.5px;flex:1">${s.code}. ${esc(s.name)}</span>
                 <span style="font-size:11px;color:var(--text3)">${files.length ? files.length + ' 個檔案' : ''}</span>
+                ${folderBtn(key)}
                 ${uploadBtn(key)}
               </div>
-              ${fileList(files, 52)}
+              ${fileList(files, 52, key)}
             </div>`;
           }).join('')
-      : fileList(d[c.code] || [], 26);
+      : fileList(d[c.code] || [], 26, c.code);
 
     return `<div style="border-bottom:1px solid var(--border2);padding:10px 0">${head}${inner}</div>`;
   }).join('');
@@ -1724,6 +1744,11 @@ async function uploadSiteDocs(key, input) {
     sdDriveError(err);
     return;
   }
+  // 記下資料夾 ID，之後「開啟雲端資料夾」不用再查
+  saveSiteFolders(sdCurrentSiteId, {
+    site: _driveFolderCache.get(DRIVE_ROOT_FOLDER_ID + '/' + siteName),
+    [key]: folderId,
+  });
 
   for (const file of files) {
     if (file.size > 25 * 1024 * 1024) {
@@ -1758,6 +1783,150 @@ async function uploadSiteDocs(key, input) {
   if (currentPage === 'siteinfo') {
     renderSiteInfo(document.getElementById('siteinfo-q')?.value || '');
   }
+}
+
+// ── 雲端資料夾捷徑 ─────────────────────────────
+// 資料夾 ID 記在 site_docs/{案場}._folders：{ site: 案場資料夾, '04': 分類資料夾, '01_1': 子分類… }
+// 上傳時順手記；以前上傳、沒記到的，連結雲端硬碟後用名稱查一次補上。
+function driveFolderUrl(id) {
+  return 'https://drive.google.com/drive/folders/' + encodeURIComponent(id);
+}
+
+function updateSdFolderLink() {
+  const a = document.getElementById('sd-folder-link');
+  if (!a) return;
+  const f = (SITE_DOCS[sdCurrentSiteId] || {})._folders || {};
+  if (f.site) {
+    a.href = driveFolderUrl(f.site);
+    a.textContent = '📁 開啟本案場雲端資料夾 ↗';
+    a.title = '在 Google 雲端硬碟開啟這個案場的資料夾';
+  } else {
+    // 還不知道案場資料夾在哪（從沒上傳過），先開總資料夾
+    a.href = driveFolderUrl(DRIVE_ROOT_FOLDER_ID);
+    a.textContent = '📁 開啟雲端總覽 ↗';
+    a.title = '在 Google 雲端硬碟開啟所有案場的總資料夾';
+  }
+}
+
+function saveSiteFolders(siteId, ids) {
+  const clean = {};
+  Object.entries(ids).forEach(([k, v]) => { if (v) clean[k] = v; });
+  if (!siteId || !Object.keys(clean).length) return;
+  SITE_DOCS[siteId] = SITE_DOCS[siteId] || {};
+  SITE_DOCS[siteId]._folders = Object.assign({}, SITE_DOCS[siteId]._folders, clean);
+  if (typeof db !== 'undefined' && db) {
+    db.collection('site_docs').doc(siteId).set({ _folders: clean }, { merge: true })
+      .catch(err => console.warn('[site_docs] 記錄資料夾失敗', err));
+  }
+}
+
+// 只找不建：查資料夾 ID 不該順手在雲端硬碟長出空資料夾
+async function driveFindFolder(name, parentId) {
+  const cacheKey = parentId + '/' + name;
+  if (_driveFolderCache.has(cacheKey)) return _driveFolderCache.get(cacheKey);
+  const safe = String(name).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const q = `name='${safe}' and '${parentId}' in parents and ` +
+            `mimeType='application/vnd.google-apps.folder' and trashed=false`;
+  const r = await driveFetch('https://www.googleapis.com/drive/v3/files' +
+    '?q=' + encodeURIComponent(q) + '&fields=files(id)&pageSize=1' +
+    '&supportsAllDrives=true&includeItemsFromAllDrives=true');
+  const id = (r.files && r.files[0]) ? r.files[0].id : null;
+  if (id) _driveFolderCache.set(cacheKey, id);
+  return id;
+}
+
+// 補查目前開著的案場：案場資料夾＋有檔案但沒記到 ID 的分類
+async function resolveSiteFolders() {
+  const siteId = sdCurrentSiteId;
+  if (!siteId || !driveTokenReady()) return;
+  const site = SITES.find(x => String(x.id) === siteId);
+  if (!site) return;
+  const d = SITE_DOCS[siteId] || {};
+  const known = d._folders || {};
+  try {
+    const found = {};
+    const siteFolder = known.site || await driveFindFolder(site.name, DRIVE_ROOT_FOLDER_ID);
+    if (!siteFolder) return;               // 這個案場從沒上傳過，維持開總覽
+    found.site = siteFolder;
+    for (const c of DOC_CATS) {
+      const keys = c.subs ? c.subs.map(s => docKey(c, s)) : [c.code];
+      const needCat = !known[c.code] || keys.some(k => (d[k] || []).length && !known[k]);
+      if (!needCat) continue;
+      const catFolder = known[c.code] || await driveFindFolder(`${c.code} ${c.name}`, siteFolder);
+      if (!catFolder) continue;
+      found[c.code] = catFolder;
+      if (c.subs) {
+        for (const s of c.subs) {
+          const k = docKey(c, s);
+          if (known[k]) continue;
+          const sid = await driveFindFolder(`${s.code}. ${s.name}`, catFolder);
+          if (sid) found[k] = sid;
+        }
+      }
+    }
+    const fresh = Object.fromEntries(Object.entries(found).filter(([k, v]) => known[k] !== v));
+    if (Object.keys(fresh).length && sdCurrentSiteId === siteId) {
+      saveSiteFolders(siteId, fresh);
+      renderSiteDocs();
+    }
+  } catch (err) {
+    console.warn('[site_docs] 查詢雲端資料夾失敗', err);   // 捷徑而已，查不到不打擾使用者
+  }
+}
+
+// ── 移除檔案 ─────────────────────────────
+// 移到雲端硬碟垃圾桶（30 天內可從垃圾桶還原），不做永久刪除；再從文件清單拿掉。
+async function removeSiteDoc(key, driveId, at) {
+  const siteId = sdCurrentSiteId;
+  const list = ((SITE_DOCS[siteId] || {})[key]) || [];
+  const entry = list.find(f => driveId ? f.driveId === driveId : f.at === at);
+  if (!siteId || !entry) return;
+
+  if (driveId && !driveTokenReady()) {
+    showToast('⚠️ 請先按上方的「🔗 連結 Google 雲端硬碟」完成授權，再移除檔案', 6000);
+    renderDriveState();
+    return;
+  }
+  if (!confirm(`確定要移除「${entry.name}」嗎？\n\n檔案會移到 Google 雲端硬碟的垃圾桶，30 天內可以從垃圾桶還原。`)) return;
+
+  if (driveId) {
+    try {
+      await driveFetch(
+        'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(driveId) +
+        '?supportsAllDrives=true&fields=id,trashed',
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ trashed: true }) });
+    } catch (err) {
+      // 雲端上已經不在（被別人先刪了）→ 一樣從清單拿掉；其他錯誤（沒權限等）就停下來
+      if (!/not ?found|404/i.test(err.message || '')) {
+        sdDriveError(new Error(`無法移除「${entry.name}」：${err.message || err}`));
+        return;
+      }
+    }
+  }
+
+  try {
+    // 讀最新的再寫回，避免蓋掉別人剛上傳的檔案
+    const ref = db.collection('site_docs').doc(siteId);
+    await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      const cur = (snap.exists && snap.data()[key]) || [];
+      tx.set(ref, {
+        [key]: cur.filter(f => driveId ? f.driveId !== driveId : f.at !== at),
+        updated_at: firebase.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+    });
+  } catch (err) {
+    sdDriveError(new Error(`雲端檔案已移到垃圾桶，但清單更新失敗：${err.message || err}`));
+    return;
+  }
+
+  SITE_DOCS[siteId][key] = list.filter(f => f !== entry);
+  renderSiteDocs();
+  if (currentPage === 'siteinfo') {
+    renderSiteInfo(document.getElementById('siteinfo-q')?.value || '');
+  }
+  showToast(`🗑 已移除「${entry.name}」（雲端硬碟垃圾桶可還原）`, 4000);
 }
 
 // ═══════════════════════════════════════
@@ -4179,6 +4348,7 @@ function connectDrive() {
       }
       renderDriveState();
       showToast(`✅ 已連結雲端硬碟「${folder.name}」`, 3000);
+      resolveSiteFolders();         // 以前上傳、沒記到資料夾 ID 的，趁有權杖補查
     })
     .catch((err) => {
       if (btn) btn.disabled = false;
@@ -4331,7 +4501,7 @@ function renderMonthlyReports() {
         <td>${esc(r.site)}</td>
         <td class="pt-cap">${Number(r.total_kwh || 0).toLocaleString()} kWh</td>
         <td class="pt-cap">${r.pr != null ? Number(r.pr).toFixed(2) + ' %' : '—'}</td>
-        <td class="pt-cap">${(Number(r.revenue || 0) / 10000).toFixed(2)} 萬</td>
+        <td class="pt-cap">${r.revenue != null ? (Number(r.revenue) / 10000).toFixed(2) + ' 萬' : '—'}</td>
         <td style="white-space:nowrap">
           <a href="${esc(r.link)}" target="_blank" rel="noopener"
              style="color:var(--brand,#0a7d3f);font-weight:600;text-decoration:none">📄 開啟</a>
