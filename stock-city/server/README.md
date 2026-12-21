@@ -24,6 +24,12 @@ npm start
 npm run fake -- http://localhost:3020 測試股民
 ```
 
+## 目前線上版
+
+<https://stock-park-online.onrender.com>（Render 免費方案、新加坡機房、部署 `claude/stock-city` 分支）
+
+repo 是用「Public Git Repository」接的，**不會自動部署**：推新 commit 後要到 Render 後台按「Manual Deploy → Deploy latest commit」。
+
 ## 部署（建議 Render，免費方案可先測）
 
 Firebase Hosting 不能放 WebSocket 長連線，所以伺服器要放在支援長連線的平台。網頁跟伺服器同一個網址，不用另外部署前端。
