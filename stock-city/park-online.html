@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>台股大公園 Online</title>
-<meta name="claude:search" content="台股大公園 Online 是一個台灣股民幽默風格的 3D 低多邊形網頁小遊戲原型。玩家建立角色後在股市大道上走動，兩側是寫著漲跌幅的個股大樓，漲停發紅光、跌停發綠光冒煙；可以到報紙攤領報紙、在公園長椅蓋報紙躺平、在韭菜競技場揍外資和主力沙包，旁邊有復古 080 聊天室。">
+<meta name="claude:search" content="台股大公園 Online 是一個台灣股民幽默風格的 3D 低多邊形網頁小遊戲原型。玩家建立角色後在股市大道上走動，兩側是寫著漲跌幅的個股大樓，漲停發紅光、跌停發綠光冒煙；可以到報紙攤領報紙、在公園長椅蓋報紙躺平、在韭菜競技場揍外資和主力沙包，旁邊有復古 080 風格的「大公園里民活動中心」聊天室。">
 <script src="https://cdn.tailwindcss.com/3.4.16"></script>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#9fd4ff;font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif}
   #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-  /* 080 復古立體邊框 */
+  /* 復古 080 風立體邊框 */
   .bevel{border:3px solid;border-color:#c8c8ff #20206a #20206a #c8c8ff}
   .bevel-in{border:2px solid;border-color:#20206a #c8c8ff #c8c8ff #20206a}
   .btn80{background:#c0c0c0;color:#000;border:2px solid;border-color:#fff #404040 #404040 #fff;padding:2px 10px;min-height:32px}
@@ -37,13 +37,13 @@
   <span>行情 <b id="sbMkt" class="text-orange-300">示範資料</b></span>
   <span id="sbNet" class="text-slate-300">單機模式</span>
   <span class="fine-only text-slate-300">WASD 移動 · E 互動 · Space 揮拳 · 拖曳轉視角</span>
-  <button id="bChat" class="ml-auto btn80 text-sm">080 聊天室</button>
+  <button id="bChat" class="ml-auto btn80 text-sm">里民活動中心</button>
 </div>
 
-<!-- 080 聊天室 -->
-<section id="chat" class="fixed z-20 left-2 bottom-2 w-[min(380px,calc(100vw-16px))] h-[min(430px,52vh)] flex flex-col bg-[#000050] bevel text-[#ffff55]" style="font-family:'MingLiU','Microsoft JhengHei',monospace" aria-label="080 聊天室">
+<!-- 大公園里民活動中心（聊天室） -->
+<section id="chat" class="fixed z-20 left-2 bottom-2 w-[min(380px,calc(100vw-16px))] h-[min(430px,52vh)] flex flex-col bg-[#000050] bevel text-[#ffff55]" style="font-family:'MingLiU','Microsoft JhengHei',monospace" aria-label="大公園里民活動中心">
   <div class="flex items-center justify-between bg-[#0000aa] px-2 py-1 font-bold">
-    <span>080 聊天室 · 台股大公園館</span>
+    <span>大公園里民活動中心</span>
     <button id="bFold" class="btn80 text-xs" aria-label="收合聊天室">收合</button>
   </div>
   <div class="overflow-hidden bg-black text-[#55ff55] text-sm py-0.5 border-y border-[#5555ff]"><span class="mq" id="mq">歡迎來到台股大公園！今日長榮跌停，公園長椅熱烈預約中…　廣達漲停，頂樓吹風請排隊…　競技場今日特價：外資、主力隨你揍</span></div>
@@ -117,18 +117,20 @@ const STOCKS_DATA = [
   { code: '2382', name: '廣達',       pct:  9.8, side: 'R', z: -29, w: 9,  d: 9,  h: 19, color: 0x9ca0b4 },
   { code: '0050', name: '元大台灣50', pct:  0.5, side: 'R', z: -15, w: 9,  d: 9,  h: 24, color: 0xa29aa8 },
 ];
-const STREET_X = 14;
-let hallBoard;                             // 080 交易大廳旁看板貼圖（updateBoards 重畫）                       // 大樓中心離大道中線的距離
+const STREET_X = 14;                       // 大樓中心離大道中線的距離
+let hallBoard;                             // 里民活動中心旁看板貼圖（updateBoards 重畫）
 
-/** 公園長椅（r：旋轉角度） */
+/** 公園長椅（r：旋轉角度，正面朝 (sin r, cos r)）。數量要與 server.js 的 BENCH_COUNT 一致 */
 const BENCHES = [
   { x: 30, z: 4,  r: 0 }, { x: 38, z: 4, r: 0 },
   { x: 30, z: 16, r: Math.PI }, { x: 38, z: 16, r: Math.PI },
+  { x: 31.4, z: 7,  r: Math.PI / 2 }, { x: 36.6, z: 7,  r: -Math.PI / 2 },   // 南北步道兩側
+  { x: 31.4, z: 13, r: Math.PI / 2 }, { x: 36.6, z: 13, r: -Math.PI / 2 },
 ];
 const PARK = { x: 34, z: 10, w: 30, d: 30 };          // 睡公園區
 const STAND = { x: 24, z: -2 };                        // 報紙攤
 const ARENA = { x: 34, z: -20, h: 7 };                 // 韭菜競技場（中心與半寬）
-const HALL = { x: -26, z: 8, w: 14, d: 9 };            // 080 交易大廳
+const HALL = { x: -26, z: 8, w: 14, d: 9 };            // 大公園里民活動中心
 const BOUNDS = { x0: -58, x1: 58, z0: -60, z1: 36 };   // 地圖邊界
 
 /** 模擬股民（同時出現在線上名單與 3D 場景） */
@@ -137,7 +139,7 @@ const BOTS = [
   { name: '台積電少年', status: '2330頂樓吹風', shirt: 0xd02030, hat: 'helmet', spot: 'roof' },
   { name: '韭菜王',     status: '競技場揍外資', shirt: 0x3fbf3f, hat: 'leek',   spot: 'arena' },
   { name: '當沖小妹',   status: '股市大道閒晃', shirt: 0xff77aa, hat: 'none',   spot: 'walk' },
-  { name: '存股阿姨',   status: '080交易大廳',  shirt: 0x8a4fff, hat: 'none',   spot: 'hall' },
+  { name: '存股阿姨',   status: '里民活動中心', shirt: 0x8a4fff, hat: 'none',   spot: 'hall' },
 ];
 const BOT_LINES = [
   '早知道不追高了', '長椅還有空位嗎？我帶好紙箱了', '有人要來競技場單挑主力嗎？',
@@ -378,7 +380,7 @@ booth(STAND.x, STAND.z, 0x2f6fb0, '大跌救星：報紙攤');
 for (let i = 0; i < 4; i++) box(0.7, 0.05, 0.9, 0xf2eee2, STAND.x - 0.9 + i * 0.6, 1.0 + i * 0.012, STAND.z + 1.4);
 
 /* ===================================================================
- * 7. 080 交易大廳
+ * 7. 大公園里民活動中心
  * =================================================================== */
 {
   const g = new THREE.Group(); g.position.set(HALL.x, 0, HALL.z); scene.add(g);
@@ -388,8 +390,8 @@ for (let i = 0; i < 4; i++) box(0.7, 0.05, 0.9, 0xf2eee2, STAND.x - 0.9 + i * 0.
   const board = canvasTex(512, 200, (x, w, h) => {
     x.fillStyle = '#000050'; x.fillRect(0, 0, w, h);
     x.strokeStyle = '#ffff55'; x.lineWidth = 10; x.strokeRect(5, 5, w - 10, h - 10);
-    x.fillStyle = '#ffff55'; x.font = `bold 78px ${FONT}`; x.textAlign = 'center'; x.fillText('080', w / 2, 88);
-    x.fillStyle = '#55ff55'; x.font = `bold 54px ${FONT}`; x.fillText('交易大廳', w / 2, 160);
+    x.fillStyle = '#ffff55'; x.font = `bold 78px ${FONT}`; x.textAlign = 'center'; x.fillText('大公園', w / 2, 88);
+    x.fillStyle = '#55ff55'; x.font = `bold 54px ${FONT}`; x.fillText('里民活動中心', w / 2, 160);
   });
   const sb = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.5), new THREE.MeshBasicMaterial({ map: board }));
   sb.position.set(0, 7.6, HALL.d / 2 - 0.5); g.add(sb);
@@ -401,7 +403,7 @@ for (let i = 0; i < 4; i++) box(0.7, 0.05, 0.9, 0xf2eee2, STAND.x - 0.9 + i * 0.
   box(0.25, 1.4, 0.25, 0x444444, HALL.w / 2 + 2.6, 0.7, HALL.d / 2 - 1.1, g);
   colliders.push({ x: HALL.x, z: HALL.z, hw: HALL.w / 2, hd: HALL.d / 2 });
 }
-/** 依行情更新：交易大廳旁看板＋聊天室跑馬燈（今日最強／最弱） */
+/** 依行情更新：活動中心旁看板＋聊天室跑馬燈（今日最強／最弱） */
 function updateBoards() {
   const sorted = [...STOCKS_DATA].sort((a, b) => b.pct - a.pct), up = sorted[0], dn = sorted[sorted.length - 1];
   const word = s => s.pct >= 9.5 ? '漲停' : s.pct <= -9.5 ? '跌停' : s.pct > 0 ? '上漲' : s.pct < 0 ? '下跌' : '平盤';
@@ -516,7 +518,10 @@ function makeChar(o) {
   });
   const paper = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.4, 0.03), new THREE.MeshLambertMaterial({ map: paperTex }));
   paper.position.set(0, 1.15, 0.27); paper.visible = false; pose.add(paper);
-  const ch = { root, pose, legL, legR, armL, armR, hat, shirt, paper, phase: 0, punchT: 0, label: null, bubble: null, bubbleT: 0 };
+  // 睡地上時墊在身下的紙箱
+  const cardboard = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.4, 0.05), mat(0xb98a52));
+  cardboard.position.set(0, 1.0, -0.25); cardboard.visible = false; pose.add(cardboard);
+  const ch = { root, pose, legL, legR, armL, armR, hat, shirt, paper, cardboard, phase: 0, punchT: 0, label: null, bubble: null, bubbleT: 0 };
   setHat(ch, o.hat); setName(ch, o.name, o.me);
   return ch;
 }
@@ -557,11 +562,12 @@ function animChar(ch, dt, moving) {
   } else { ch.armL.rotation.x = -a * 0.8; ch.armR.rotation.x = a * 0.8; }
   if (ch.bubble) { ch.bubbleT -= dt; if (ch.bubbleT <= 0) { dispose(ch.bubble); ch.bubble = null; } }
 }
-/** 躺平在長椅上（頭朝長椅一端），on=false 起身 */
-function lieOnBench(ch, b, on) {
-  if (on) { ch.root.position.set(b.x, 0, b.z); ch.root.rotation.y = b.r + Math.PI / 2; ch.pose.rotation.x = -Math.PI / 2; ch.pose.position.set(0, 0.8, 1.05); }
+/** 躺下：kind = 'bench' 長椅（b 為長椅）／'ground' 地上（用角色目前位置與朝向，墊紙箱）／null 起身 */
+function lieDown(ch, kind, b) {
+  if (kind === 'bench') { ch.root.position.set(b.x, 0, b.z); ch.root.rotation.y = b.r + Math.PI / 2; }
+  if (kind) { ch.pose.rotation.x = -Math.PI / 2; ch.pose.position.set(0, kind === 'bench' ? 0.8 : 0.3, 1.05); }
   else { ch.pose.rotation.x = 0; ch.pose.position.set(0, 0, 0); }
-  ch.paper.visible = on;
+  ch.paper.visible = !!kind; ch.cardboard.visible = kind === 'ground';
 }
 
 /* ===================================================================
@@ -588,7 +594,8 @@ const sfx = {
  * =================================================================== */
 let me;
 const pos = new THREE.Vector3(0, 0, 12);       // 出生在廣場中央
-let yaw = Math.PI, mode = 'walk', bench = null; // mode: walk / sleep
+let yaw = Math.PI, mode = 'walk', bench = null; // mode: walk / sleep；bench 為 null 且在睡 = 睡地上
+let sleepSpot = null;                            // 睡覺位置（Zzz 用）
 const cam = { yaw: 0, pitch: 0.38, dist: 11 };
 const keys = new Set(), joy = { x: 0, y: 0 };
 const zzz = textSprite('Zzz...', { fg: '#3a5bd9', bg: 'rgba(255,255,255,.85)', size: 48, scale: 0.014 }); zzz.visible = false; scene.add(zzz);
@@ -597,7 +604,7 @@ const bots = [];
 function spawnBots() {
   for (const d of BOTS) {
     const b = { ...d, ch: makeChar({ name: d.name, shirt: d.shirt, hat: d.hat }), pos: new THREE.Vector3(), yaw: 0, target: null, wait: 0, atk: rnd(1, 3) };
-    if (d.spot === 'bench') { const bb = BENCHES[3]; bb.occ = d.name; lieOnBench(b.ch, bb, true); b.pos.set(bb.x, 0, bb.z); b.bench = bb; const z = textSprite('Zzz...', { fg: '#3a5bd9', bg: 'rgba(255,255,255,.85)', size: 48, scale: 0.014 }); z.position.set(bb.x, 2.2, bb.z); scene.add(z); }
+    if (d.spot === 'bench') { const bb = BENCHES[3]; bb.occ = d.name; lieDown(b.ch, 'bench', bb); b.pos.set(bb.x, 0, bb.z); b.bench = bb; const z = textSprite('Zzz...', { fg: '#3a5bd9', bg: 'rgba(255,255,255,.85)', size: 48, scale: 0.014 }); z.position.set(bb.x, 2.2, bb.z); scene.add(z); }
     if (d.spot === 'roof') { const s = STOCKS_DATA[0]; b.pos.set(s.x + 2.5, s.top, s.z + 2.5); b.yaw = Math.PI / 2; }
     if (d.spot === 'arena') { b.pos.set(ARENA.x - 2.5, ARENA_Y, ARENA.z + 0.9); b.yaw = Math.PI; }
     if (d.spot === 'walk') { b.pos.set(-3, 0, -10); b.target = randStreet(); }
@@ -622,7 +629,7 @@ const nearHall = p => Math.abs(p.x - HALL.x) < HALL.w / 2 + 4 && Math.abs(p.z - 
 function areaOf(p) {
   if (inArena(p)) return '韭菜競技場';
   if (inPark(p)) return '睡公園區';
-  if (nearHall(p)) return '080 交易大廳';
+  if (nearHall(p)) return '里民活動中心';
   return '股市大道';
 }
 /** 名單上的狀態文字（自己與其他玩家共用） */
@@ -636,7 +643,7 @@ function statusOf(p, sleeping) {
 const myStatus = () => statusOf(pos, mode === 'sleep');
 
 /* ===================================================================
- * 14. 080 聊天室
+ * 14. 大公園里民活動中心（復古 080 風聊天室）
  * =================================================================== */
 const log = $('log');
 function addLine(html) {
@@ -649,7 +656,7 @@ function chatFrom(name, text, mine) {
   addLine(`<span class="${mine ? 'text-[#ff8cff]' : 'text-[#55ff55]'}">${esc(name)}</span>：${esc(text)}`);
 }
 function renderUsers() {
-  const others = [...remotes.values()].map(r => ({ name: r.name, status: statusOf(r.pos, r.bench >= 0), real: 1 }));
+  const others = [...remotes.values()].map(r => ({ name: r.name, status: statusOf(r.pos, r.bench !== -1), real: 1 }));
   const list = [{ name: st.avatar.name, status: myStatus(), me: 1 }, ...others, ...bots];
   $('ucount').textContent = `(${list.length})`;
   $('users').innerHTML = list.map(u => `<li class="truncate"><span class="${u.real ? 'text-[#7ff]' : 'text-[#55ff55]'}">${u.me ? '★' : u.real ? '◆' : '·'}${esc(u.name)}</span><br><span class="text-[#9fa8ff]">[${esc(u.status)}]</span></li>`).join('');
@@ -688,8 +695,9 @@ function findAction() {
   if (mode === 'sleep') return { t: 'E 或移動鍵 起身', f: wake };
   if (dist2(pos, STAND.x, STAND.z) < 3.8) return { t: 'E 領一份報紙（免費）', f: takePaper };
   for (const b of BENCHES) if (dist2(pos, b.x, b.z) < 2.3)
-    return b.occ ? { t: `${b.occ} 正在這張長椅睡覺` } : { t: 'E 躺平睡公園', f: () => sleepOn(b) };
-  if (nearHall(pos)) return { t: '080 交易大廳：Enter 打開聊天室' };
+    return b.occ ? { t: `${b.occ} 在睡這張，E 改睡旁邊地上`, f: sleepGround } : { t: 'E 躺平睡公園', f: () => sleepOn(b) };
+  if (inPark(pos)) return { t: 'E 鋪紙箱睡地上', f: sleepGround };
+  if (nearHall(pos)) return { t: '里民活動中心：Enter 打開聊天室' };
   if (inArena(pos)) return { t: 'Space 揮拳揍沙包' };
   return null;
 }
@@ -703,17 +711,30 @@ function sleepOn(b) {
 }
 function doSleep(b) {
   if (mode === 'sleep') return;
-  mode = 'sleep'; bench = b; b.occ = st.avatar.name;
+  mode = 'sleep'; bench = b; b.occ = st.avatar.name; sleepSpot = b;
   if (st.papers > 0) st.papers--;
-  pos.set(b.x, 0, b.z); lieOnBench(me, b, true);
+  pos.set(b.x, 0, b.z); lieDown(me, 'bench', b);
   zzz.visible = true; say(me, '套牢睡公園中', 4);
   updateStatusBar();
 }
+/** 長椅不夠就睡地上：原地鋪紙箱、蓋報紙 */
+function sleepGround() {
+  if (mode === 'sleep') return;
+  mode = 'sleep'; bench = null; sleepSpot = { x: pos.x, z: pos.z };
+  if (st.papers > 0) st.papers--;
+  me.root.position.copy(pos); me.root.rotation.y = yaw; lieDown(me, 'ground');
+  zzz.visible = true; say(me, '長椅滿了…睡地上', 4);
+  NET.send('ground', { on: true });
+  updateStatusBar();
+}
 function wake() {
-  const b = bench; mode = 'walk'; b.occ = null; bench = null; zzz.visible = false;
-  lieOnBench(me, b, false);
-  pos.set(b.x + Math.sin(b.r) * -1.4, 0, b.z + Math.cos(b.r) * 1.4);
-  NET.send('bench', { i: BENCHES.indexOf(b), on: false }, () => {});
+  const b = bench; mode = 'walk'; bench = null; sleepSpot = null; zzz.visible = false;
+  lieDown(me, null);
+  if (b) {
+    b.occ = null;
+    pos.set(b.x + Math.sin(b.r) * 1.4, 0, b.z + Math.cos(b.r) * 1.4);   // 從長椅正面起身
+    NET.send('bench', { i: BENCHES.indexOf(b), on: false }, () => {});
+  } else NET.send('ground', { on: false });
 }
 let punchCd = 0;
 function punch() {
@@ -823,7 +844,7 @@ function loop() {
     pushOut(pos); pos.y = inArena(pos) ? ARENA_Y : 0;
     me.root.position.copy(pos); me.root.rotation.y = yaw;
   } else {
-    zzz.position.set(bench.x, 2.2 + Math.sin(now * 2) * 0.15, bench.z);
+    zzz.position.set(sleepSpot.x, (bench ? 2.2 : 1.6) + Math.sin(now * 2) * 0.15, sleepSpot.z);
   }
   animChar(me, dt, moving);
 
@@ -868,7 +889,7 @@ function loop() {
   if (uiT <= 0) { uiT = 0.25; action = findAction(); $('hint').textContent = st.entered ? (action?.t || '') : ''; updateStatusBar(); }
   // --- 其他玩家：往伺服器給的位置平滑移動 ---
   for (const r of remotes.values()) {
-    if (r.bench >= 0) { animChar(r.ch, dt, false); continue; }
+    if (r.bench !== -1) { animChar(r.ch, dt, false); continue; }
     const d = r.pos.distanceTo(r.tgt);
     if (d > 8) r.pos.copy(r.tgt); else r.pos.lerp(r.tgt, Math.min(1, dt * 10));
     r.ch.root.position.copy(r.pos); r.ch.root.rotation.y = r.yaw;
@@ -938,16 +959,17 @@ function removeRemote(id) {
   scene.remove(r.ch.root); remotes.delete(id);
 }
 const clearRemotes = () => [...remotes.keys()].forEach(removeRemote);
-/** 全體位置：[id, x, y, z, yaw, 長椅編號(-1 = 沒躺)] */
+/** 全體位置：[id, x, y, z, yaw, 長椅編號（-1 站著、-2 睡地上）] */
 function onState(list) {
   if (!NET.joined || !Array.isArray(list)) return;
   for (const [id, x, y, z, yw, bi] of list) {
     const r = remotes.get(id); if (!r) continue;
     r.tgt.set(x, y, z); r.yaw = yw;
-    if (bi !== r.bench) {
-      if (bi >= 0 && BENCHES[bi]) lieOnBench(r.ch, BENCHES[bi], true);
-      else { lieOnBench(r.ch, BENCHES[0], false); r.pos.copy(r.tgt); }
-      r.bench = BENCHES[bi] ? bi : -1;
+    if (bi !== r.bench) {                       // bi：長椅編號／-2 睡地上／-1 站著
+      if (bi >= 0 && BENCHES[bi]) lieDown(r.ch, 'bench', BENCHES[bi]);
+      else if (bi === -2) { r.pos.copy(r.tgt); r.ch.root.position.copy(r.pos); r.ch.root.rotation.y = yw; lieDown(r.ch, 'ground'); }
+      else { lieDown(r.ch, null); r.pos.copy(r.tgt); }
+      r.bench = (bi >= 0 && BENCHES[bi]) || bi === -2 ? bi : -1;
     }
   }
 }
@@ -1003,7 +1025,7 @@ function start(data) {
   window.claude?.hot?.snapshot(() => ({ avatar: st.avatar, papers: st.papers, entered: st.entered }));
   if (data?.entered) { st.entered = true; $('mk').style.display = 'none'; }
   $('go').disabled = false; $('go').textContent = '進入台股世界';
-  sys('歡迎光臨 080 聊天室，請勿洗版');
+  sys('歡迎光臨大公園里民活動中心，請勿洗版');
   renderUsers(); setInterval(() => { renderUsers(); updateStatusBar(); }, 2000);
   setTimeout(botTalk, rnd(3000, 5000));
   netInit();

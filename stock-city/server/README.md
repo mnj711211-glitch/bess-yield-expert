@@ -3,7 +3,7 @@
 一個 Node 服務同時負責：
 
 - 送出遊戲網頁 `../park-online.html`（Three.js 由本機 `node_modules` 提供，不靠 CDN）
-- Socket.io 多人同步：位置、080 聊天、長椅佔位、競技場出拳
+- Socket.io 多人同步：位置、里民活動中心聊天、長椅佔位、競技場出拳
 - 每 20 秒（盤中）／10 分鐘（盤後）抓證交所行情，推給所有人改大樓外觀
 
 直接開 `park-online.html` 或放在 Claude artifact 裡會自動變成**單機模式**（artifact 不允許連外部 WebSocket）。

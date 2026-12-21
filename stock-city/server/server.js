@@ -3,7 +3,7 @@
  *
  * 一個服務做三件事：
  *   1. 送出遊戲網頁（../park-online.html），Three.js 改由本機 node_modules 提供，不靠 CDN
- *   2. Socket.io 同步：玩家位置／動作、080 聊天、長椅佔位、競技場出拳
+ *   2. Socket.io 同步：玩家位置／動作、里民活動中心聊天、長椅佔位、競技場出拳
  *   3. 定時抓證交所行情，推給所有人改變大樓外觀
  *
  * 啟動：npm install → npm start → 開 http://localhost:3020
@@ -23,7 +23,7 @@ const MAX_PLAYERS = 60;
 /* ---------- 與前端共用的地圖常數（改地圖時兩邊一起改） ---------- */
 const BOUNDS = { x0: -58, x1: 58, z0: -60, z1: 36 };
 const ARENA = { x: 34, z: -20, h: 7 };
-const BENCH_COUNT = 4;
+const BENCH_COUNT = 8;                     // 與前端 BENCHES 數量一致
 const BOT_BENCH = 3;                         // 這張長椅固定給「套牢阿伯」睡
 const SHIRTS = [0xe53935, 0x1e88e5, 0xfdd835, 0x43a047, 0x8e24aa];
 const HATS = ['none', 'helmet', 'leek'];
@@ -68,10 +68,10 @@ const pub = p => ({ id: p.id, name: p.name, shirt: p.shirt, hat: p.hat, x: p.x, 
 const benchNames = () => benchOwner.map(o => (o === 'bot' ? '套牢阿伯' : o ? players.get(o)?.name ?? null : null));
 function freeBench(p) {
   if (p.bench >= 0 && benchOwner[p.bench] === p.id) benchOwner[p.bench] = null;
-  p.bench = -1;
+  p.bench = -1;                              // -1 站著、-2 睡地上、0 以上為長椅編號
 }
 
-/* ---------- 080 聊天 ---------- */
+/* ---------- 里民活動中心聊天 ---------- */
 const history = [];
 function pushChat(m) {
   m.t = Date.now();
@@ -131,15 +131,22 @@ io.on('connection', sock => {
     io.emit('benches', benchNames());
   });
 
-  // 出拳：廣播動作；在競技場裡打到別人就送 hit
+  // 睡地上：不佔長椅，bench 記為 -2
+  sock.on('ground', d => {
+    if (!p) return;
+    if (d?.on) { const had = p.bench >= 0; freeBench(p); p.bench = -2; if (had) io.emit('benches', benchNames()); }
+    else if (p.bench === -2) p.bench = -1;
+  });
+
+  // 出拳：廣播動作；在競技場裡打到別人就送 hit（睡覺中的不能打也不會被打）
   sock.on('punch', () => {
-    if (!p || p.bench >= 0) return;
+    if (!p || p.bench !== -1) return;
     const now = Date.now(); if (now - lastPunch < 350) return; lastPunch = now;
     io.emit('punch', { id: p.id });
     if (!inArena(p)) return;
     const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
     for (const q of players.values()) {
-      if (q === p || q.bench >= 0 || !inArena(q)) continue;
+      if (q === p || q.bench !== -1 || !inArena(q)) continue;
       const dx = q.x - p.x, dz = q.z - p.z, dist = Math.hypot(dx, dz);
       if (dist > 0.01 && dist < 2.2 && (dx * fx + dz * fz) / dist > 0.25)
         io.emit('hit', { from: p.id, to: q.id, dx: r2(dx / dist), dz: r2(dz / dist) });
@@ -162,7 +169,7 @@ setInterval(() => {
   io.volatile.emit('state', [...players.values()].map(p => [p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), p.bench]));
 }, 100);
 
-/* ---------- 模擬股民在 080 聊天（有真人在線才講） ---------- */
+/* ---------- 模擬股民在 里民活動中心聊天（有真人在線才講） ---------- */
 function botTalk() {
   if (players.size) {
     let text = pick(BOT_LINES);
