@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>台股大公園 Online</title>
+<meta name="claude:search" content="台股大公園 Online 是一個台灣股民幽默風格的 3D 低多邊形網頁小遊戲原型。玩家建立角色後在股市大道上走動，兩側是寫著漲跌幅的個股大樓，漲停發紅光、跌停發綠光冒煙；可以到報紙攤領報紙、在公園長椅蓋報紙躺平、在韭菜競技場揍外資和主力沙包，旁邊有復古 080 聊天室。">
+<script src="https://cdn.tailwindcss.com/3.4.16"></script>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#9fd4ff;font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  /* 080 復古立體邊框 */
+  .bevel{border:3px solid;border-color:#c8c8ff #20206a #20206a #c8c8ff}
+  .bevel-in{border:2px solid;border-color:#20206a #c8c8ff #c8c8ff #20206a}
+  .btn80{background:#c0c0c0;color:#000;border:2px solid;border-color:#fff #404040 #404040 #fff;padding:2px 10px;min-height:32px}
+  .btn80:active{border-color:#404040 #fff #fff #404040}
+  .mq{display:inline-block;padding-left:100%;animation:mq 22s linear infinite;white-space:nowrap}
+  @keyframes mq{to{transform:translateX(-100%)}}
+  @keyframes tf{0%{opacity:0;transform:translateY(-6px)}10%,80%{opacity:1;transform:none}100%{opacity:0}}
+  .toast{animation:tf 2.6s forwards}
+  button:focus-visible,input:focus-visible{outline:2px solid #ffff55;outline-offset:2px}
+  @media (prefers-reduced-motion:reduce){.mq{animation-duration:70s}}
+  .coarse-only{display:none}
+  .coarse .coarse-only{display:block}
+  .coarse .fine-only{display:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<!-- 頂部狀態列 -->
+<div class="fixed top-0 inset-x-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 bg-slate-900/85 text-white text-sm">
+  <span class="text-lg font-black tracking-wide">台股大公園 <span class="text-red-400">Online</span></span>
+  <span>暱稱 <b id="sbName" class="text-lime-300">少年股神</b></span>
+  <span>報紙 <b id="sbPaper" class="text-yellow-300">0</b> 份</span>
+  <span>所在 <b id="sbArea" class="text-sky-300">股市大道</b></span>
+  <span class="fine-only text-slate-300">WASD 移動 · E 互動 · Space 揮拳 · 拖曳轉視角</span>
+  <button id="bChat" class="ml-auto btn80 text-sm">080 聊天室</button>
+</div>
+
+<!-- 080 聊天室 -->
+<section id="chat" class="fixed z-20 left-2 bottom-2 w-[min(380px,calc(100vw-16px))] h-[min(430px,52vh)] flex flex-col bg-[#000050] bevel text-[#ffff55]" style="font-family:'MingLiU','Microsoft JhengHei',monospace" aria-label="080 聊天室">
+  <div class="flex items-center justify-between bg-[#0000aa] px-2 py-1 font-bold">
+    <span>080 聊天室 · 台股大公園館</span>
+    <button id="bFold" class="btn80 text-xs" aria-label="收合聊天室">收合</button>
+  </div>
+  <div class="overflow-hidden bg-black text-[#55ff55] text-sm py-0.5 border-y border-[#5555ff]"><span class="mq">歡迎來到台股大公園！今日長榮跌停，公園長椅熱烈預約中…　廣達漲停，頂樓吹風請排隊…　競技場今日特價：外資、主力隨你揍</span></div>
+  <div id="body80" class="flex-1 flex min-h-0">
+    <div id="log" class="flex-1 overflow-auto p-2 text-[15px] leading-snug bevel-in m-1 bg-black/40"></div>
+    <div class="w-[42%] flex flex-col m-1 ml-0">
+      <div class="text-xs bg-[#0000aa] px-1">線上名單 <span id="ucount"></span></div>
+      <ul id="users" class="flex-1 overflow-auto text-[13px] leading-5 bevel-in bg-black/40 p-1"></ul>
+    </div>
+  </div>
+  <form id="chatF" class="flex gap-1 p-1">
+    <input id="msg" maxlength="50" autocomplete="off" placeholder="說點什麼…（Enter 送出）" class="flex-1 min-w-0 bg-black text-[#ffff55] bevel-in px-2 py-1 text-base">
+    <button class="btn80">送出</button>
+  </form>
+</section>
+
+<!-- 互動提示、浮動訊息 -->
+<div id="hint" class="fixed left-1/2 -translate-x-1/2 bottom-6 z-10 bg-black/70 text-white font-bold text-lg px-4 py-2 rounded-lg pointer-events-none empty:hidden whitespace-nowrap"></div>
+<div id="toast" class="fixed left-1/2 -translate-x-1/2 top-16 z-30 flex flex-col items-center gap-2 pointer-events-none"></div>
+
+<!-- 觸控操作 -->
+<div class="coarse-only">
+  <div id="joy" class="fixed right-5 bottom-28 w-[120px] h-[120px] rounded-full bg-white/20 border-2 border-white/50 z-10" style="touch-action:none"><i id="knob" class="absolute left-[35px] top-[35px] w-[50px] h-[50px] rounded-full bg-white/70"></i></div>
+  <div class="fixed right-5 bottom-6 z-10 flex gap-2">
+    <button id="tE" class="w-16 h-16 rounded-full bg-black/60 text-white font-bold border-2 border-white/50">E</button>
+    <button id="tP" class="w-16 h-16 rounded-full bg-red-600/80 text-white font-bold border-2 border-white/50">揮拳</button>
+  </div>
+</div>
+
+<!-- 建立角色 -->
+<div id="mk" class="fixed inset-0 z-40 grid place-items-center bg-sky-950/40 p-4">
+  <div class="w-[min(420px,100%)] max-h-full overflow-auto rounded-2xl bg-white/90 backdrop-blur p-6 shadow-2xl text-slate-900">
+    <h2 class="text-3xl font-black leading-tight">建立你的股民</h2>
+    <p class="text-slate-600 mt-1 mb-4">選好衣服和頭飾，就能走進台股世界。</p>
+    <label for="nick" class="block font-bold mb-1">暱稱</label>
+    <input id="nick" maxlength="10" value="少年股神" class="w-full text-base rounded-lg border border-slate-300 px-3 py-2">
+    <div class="font-bold mt-4 mb-1">上衣顏色</div>
+    <div id="swShirt" class="flex gap-2 flex-wrap"></div>
+    <div class="font-bold mt-4 mb-1">頭飾／配件</div>
+    <div id="swHat" class="flex gap-2 flex-wrap"></div>
+    <button id="go" disabled class="mt-6 w-full h-12 rounded-xl bg-red-600 text-white text-lg font-bold disabled:opacity-50">載入 3D 引擎中…</button>
+  </div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+{
+/* ===================================================================
+ * 0. 小工具
+ * =================================================================== */
+const $ = id => document.getElementById(id);
+const FONT = '"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif';
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('coarse');
+
+/* ===================================================================
+ * 1. 核心資料（擴充時改這裡就好）
+ * =================================================================== */
+
+/** 個股大樓。side：'L' 在大道西側（正面朝 +x）、'R' 在東側（正面朝 -x）。
+ *  pct 之後可由後端行情覆寫，再呼叫 refreshBuilding(s) 重畫。 */
+const STOCKS_DATA = [
+  { code: '2330', name: '台積電',     pct:  2.5, side: 'L', z: -44, w: 10, d: 10, h: 34, color: 0x8fa3b8 },
+  { code: '2317', name: '鴻海',       pct:  1.2, side: 'L', z: -29, w: 9,  d: 9,  h: 20, color: 0xb59c7c },
+  { code: '2454', name: '聯發科',     pct: -3.8, side: 'L', z: -15, w: 9,  d: 9,  h: 22, color: 0x8a9aa6 },
+  { code: '2603', name: '長榮',       pct: -9.9, side: 'R', z: -44, w: 9,  d: 9,  h: 16, color: 0x7d9a86 },
+  { code: '2382', name: '廣達',       pct:  9.8, side: 'R', z: -29, w: 9,  d: 9,  h: 19, color: 0x9ca0b4 },
+  { code: '0050', name: '元大台灣50', pct:  0.5, side: 'R', z: -15, w: 9,  d: 9,  h: 24, color: 0xa29aa8 },
+];
+const STREET_X = 14;                       // 大樓中心離大道中線的距離
+
+/** 公園長椅（r：旋轉角度） */
+const BENCHES = [
+  { x: 30, z: 4,  r: 0 }, { x: 38, z: 4, r: 0 },
+  { x: 30, z: 16, r: Math.PI }, { x: 38, z: 16, r: Math.PI },
+];
+const PARK = { x: 34, z: 10, w: 30, d: 30 };          // 睡公園區
+const STAND = { x: 24, z: -2 };                        // 報紙攤
+const ARENA = { x: 34, z: -20, h: 7 };                 // 韭菜競技場（中心與半寬）
+const HALL = { x: -26, z: 8, w: 14, d: 9 };            // 080 交易大廳
+const BOUNDS = { x0: -58, x1: 58, z0: -60, z1: 36 };   // 地圖邊界
+
+/** 模擬股民（同時出現在線上名單與 3D 場景） */
+const BOTS = [
+  { name: '套牢阿伯',   status: '睡公園中',     shirt: 0x6b8e23, hat: 'none',   spot: 'bench' },
+  { name: '台積電少年', status: '2330頂樓吹風', shirt: 0xd02030, hat: 'helmet', spot: 'roof' },
+  { name: '韭菜王',     status: '競技場揍外資', shirt: 0x3fbf3f, hat: 'leek',   spot: 'arena' },
+  { name: '當沖小妹',   status: '股市大道閒晃', shirt: 0xff77aa, hat: 'none',   spot: 'walk' },
+  { name: '存股阿姨',   status: '080交易大廳',  shirt: 0x8a4fff, hat: 'none',   spot: 'hall' },
+];
+const BOT_LINES = [
+  '早知道不追高了', '長椅還有空位嗎？我帶好紙箱了', '有人要來競技場單挑主力嗎？',
+  '長榮又跌停…今晚睡公園', '廣達漲停！頂樓風好大', '我的停損呢？', '存股才是王道啦',
+  '外資又在倒貨了', '報紙攤阿姨今天好忙', '台積電穩穩的，我心不穩', '主力出來面對！', '當沖一時爽…',
+];
+
+const SHIRTS = [0xe53935, 0x1e88e5, 0xfdd835, 0x43a047, 0x8e24aa];
+const HATS = [['none', '無'], ['helmet', '黃色工地安全帽'], ['leek', '韭菜頭飾']];
+
+/** 玩家狀態（多人連線時，把 me 的 pos/yaw/anim 定時送給伺服器） */
+const st = { avatar: { name: '少年股神', shirt: SHIRTS[0], hat: 'helmet' }, papers: 0, entered: false };
+
+/* ===================================================================
+ * 2. 多人連線擴充點（目前是空的；第四階段接 Colyseus / Socket.io）
+ *    NET.send('move', {...}) / NET.send('chat', {...}) 會在對應地方被呼叫
+ * =================================================================== */
+const NET = {
+  online: false,
+  send(type, data) { /* 之後：room.send(type, data) */ },
+};
+
+/* ===================================================================
+ * 3. 場景、光線
+ * =================================================================== */
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fd4ff);
+scene.fog = new THREE.Fog(0x9fd4ff, 90, 190);
+const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 400);
+function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x5a7a4a, 1.4));
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
+sun.position.set(-40, 70, 30); sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left: -75, right: 75, top: 75, bottom: -75, far: 220 });
+sun.shadow.mapSize.set(2048, 2048);
+scene.add(sun);
+
+/* ---------- 共用建模函式 ---------- */
+const mat = c => new THREE.MeshLambertMaterial({ color: c });
+function box(w, h, d, m, x = 0, y = 0, z = 0, parent = scene) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof m === 'number' ? mat(m) : m);
+  b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; parent.add(b); return b;
+}
+function flat(w, d, m, x, z, y) {
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(w, d), typeof m === 'number' ? mat(m) : m);
+  p.rotation.x = -Math.PI / 2; p.position.set(x, y, z); p.receiveShadow = true; scene.add(p); return p;
+}
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData.canvas = c; return t;
+}
+/** 文字看板 Sprite（永遠面向鏡頭） */
+function textSprite(text, { fg = '#fff', bg = 'rgba(0,0,0,.6)', size = 40, scale = 0.012 } = {}) {
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  x.font = `bold ${size}px ${FONT}`;
+  const w = Math.ceil(x.measureText(text).width) + 28, h = size + 22;
+  c.width = w; c.height = h; x.font = `bold ${size}px ${FONT}`;
+  if (bg) { x.fillStyle = bg; x.beginPath(); x.roundRect(0, 0, w, h, 12); x.fill(); }
+  x.fillStyle = fg; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, w / 2, h / 2 + 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  s.scale.set(w * scale, h * scale, 1); s.renderOrder = 10; return s;
+}
+/** 對話氣泡 */
+function bubbleSprite(text) {
+  const lines = []; for (let i = 0; i < text.length && lines.length < 3; i += 12) lines.push(text.slice(i, i + 12));
+  const size = 38, c = document.createElement('canvas'), x = c.getContext('2d');
+  x.font = `bold ${size}px ${FONT}`;
+  const w = Math.max(...lines.map(l => x.measureText(l).width)) + 40, h = lines.length * (size + 8) + 44;
+  c.width = w; c.height = h;
+  x.fillStyle = '#fff'; x.strokeStyle = '#111'; x.lineWidth = 4;
+  x.beginPath(); x.roundRect(2, 2, w - 4, h - 22, 16); x.fill(); x.stroke();
+  x.beginPath(); x.moveTo(w / 2 - 12, h - 21); x.lineTo(w / 2, h - 2); x.lineTo(w / 2 + 12, h - 21); x.fill();
+  x.font = `bold ${size}px ${FONT}`; x.fillStyle = '#111'; x.textAlign = 'center'; x.textBaseline = 'top';
+  lines.forEach((l, i) => x.fillText(l, w / 2, 14 + i * (size + 8)));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  s.scale.set(w * 0.011, h * 0.011, 1); s.renderOrder = 11; s.center.set(0.5, 0); return s;
+}
+const dispose = s => { if (!s) return; s.parent?.remove(s); s.material.map?.dispose(); s.material.dispose(); };
+
+/* ===================================================================
+ * 4. 地面、股市大道
+ * =================================================================== */
+const colliders = [];   // {x,z,hw,hd}：角色不能穿過的方塊
+flat(150, 120, 0x6f8a5a, 0, -12, 0);                                  // 外圍草地
+flat(12, 100, 0x3a3c42, 0, -12, 0.02);                                // 柏油大道（南北向）
+flat(120, 10, 0x3a3c42, 0, 0, 0.021);                                 // 東西向橫街
+for (let z = -60; z < 36; z += 6) box(0.3, 0.03, 2.6, 0xf2f2e0, 0, 0.05, z);
+for (let x = -58; x < 60; x += 6) if (Math.abs(x) > 7) box(2.6, 0.03, 0.3, 0xf2f2e0, x, 0.05, 0);
+[-1, 1].forEach(s => flat(5, 100, 0x9a9ca3, s * 8.5, -12, 0.03));      // 人行道
+flat(26, 14, 0xc9c2b0, 0, 12, 0.03);                                  // 中央廣場（出生點）
+{ // 廣場地磚字
+  const t = canvasTex(512, 128, (x, w, h) => { x.fillStyle = '#c9c2b0'; x.fillRect(0, 0, w, h); x.fillStyle = '#8a7f66'; x.font = `bold 72px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('股市大道', w / 2, h / 2); });
+  flat(12, 3, new THREE.MeshLambertMaterial({ map: t }), 0, 16, 0.04);
+}
+
+/* ===================================================================
+ * 5. 個股大樓（一筆資料 = 一棟）
+ * =================================================================== */
+const isUp = s => s.pct > 0;
+const pctTxt = s => (s.pct > 0 ? '▲' : s.pct < 0 ? '▼' : '') + Math.abs(s.pct).toFixed(1) + '%';
+const limitTxt = s => s.pct >= 9.5 ? '漲停！' : s.pct <= -9.5 ? '跌停！' : '';
+
+/** 窗戶貼圖 */
+function windowTex(w, h, lit = 0.5) {
+  return canvasTex(w, h, (x) => {
+    x.fillStyle = '#2b3442'; x.fillRect(0, 0, w, h);
+    for (let r = 0; r * 22 + 8 < h; r++) for (let c = 0; c * 22 + 8 < w; c++) {
+      x.fillStyle = Math.random() < lit ? '#bfe3ff' : '#5f7a96';
+      x.fillRect(8 + c * 22, 8 + r * 22, 14, 14);
+    }
+  });
+}
+/** 大樓正面：窗戶＋行人視線高度的大招牌（代號、名稱、漲跌）＋大門 */
+function facadeTex(s) {
+  const W = 256, H = Math.round(256 * s.h / s.w), pxPerUnit = W / s.w;
+  const y0 = Math.max(6, H - Math.round(9.5 * pxPerUnit));        // 招牌下緣約離地 5 公尺
+  return canvasTex(W, H, (x) => {
+    x.fillStyle = '#2b3442'; x.fillRect(0, 0, W, H);
+    for (let r = 0; r * 22 + 8 < H - 40; r++) for (let c = 0; c * 22 + 8 < W; c++) {
+      x.fillStyle = Math.random() < 0.5 ? '#bfe3ff' : '#5f7a96';
+      x.fillRect(8 + c * 22, 8 + r * 22, 14, 14);
+    }
+    const col = isUp(s) ? '#ff3344' : s.pct < 0 ? '#16c060' : '#dddddd';
+    x.fillStyle = '#0b0f1a'; x.fillRect(6, y0, W - 12, 124);
+    x.strokeStyle = col; x.lineWidth = 6; x.strokeRect(6, y0, W - 12, 124);
+    x.fillStyle = '#fff'; x.font = `bold 30px ${FONT}`; x.textAlign = 'center';
+    x.fillText(`${s.code} ${s.name}`, W / 2, y0 + 38);
+    x.fillStyle = col; x.font = `bold 50px ${FONT}`; x.fillText(pctTxt(s), W / 2, y0 + 92);
+    const lim = limitTxt(s);
+    if (lim) { x.fillStyle = col; x.font = `bold 22px ${FONT}`; x.fillText(lim, W / 2, y0 + 117); }
+    x.fillStyle = '#20252e'; x.fillRect(W / 2 - 30, H - 34, 60, 34);   // 大門
+  });
+}
+function makeBuilding(s) {
+  const sign = s.side === 'L' ? -1 : 1;
+  s.x = sign * STREET_X;
+  const g = new THREE.Group(); g.position.set(s.x, 0, s.z); scene.add(g);
+  box(s.w + 1.6, 0.6, s.d + 1.6, 0x8d8f96, 0, 0.3, 0, g);             // 基座
+  const side = windowTex(256, Math.round(256 * s.h / s.d));
+  const sideM = new THREE.MeshLambertMaterial({ color: s.color, map: side });
+  const front = new THREE.MeshLambertMaterial({ map: facadeTex(s) });
+  const roof = mat(0x5d6470);
+  // BoxGeometry 面順序：+x, -x, +y, -y, +z, -z；正面朝大道
+  const mats = [sideM, sideM, roof, roof, sideM, sideM];
+  mats[s.side === 'L' ? 0 : 1] = front;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(s.w, s.h, s.d), mats);
+  body.position.y = 0.6 + s.h / 2; body.castShadow = body.receiveShadow = true; g.add(body);
+  // 頂部霓虹邊框（紅漲綠跌）
+  const neon = new THREE.MeshBasicMaterial({ color: isUp(s) ? 0xff2a3a : s.pct < 0 ? 0x18e070 : 0xffffff });
+  const top = 0.6 + s.h;
+  [[s.w + 0.3, 0.35, 0.3, 0, (s.d + 0.3) / 2], [s.w + 0.3, 0.35, 0.3, 0, -(s.d + 0.3) / 2],
+   [0.3, 0.35, s.d + 0.3, (s.w + 0.3) / 2, 0], [0.3, 0.35, s.d + 0.3, -(s.w + 0.3) / 2, 0]]
+    .forEach(([w, h, d, x, z]) => { const m = box(w, h, d, neon, x, top + 0.18, z, g); m.castShadow = false; });
+  if (s.code === '2330') { box(0.35, 7, 0.35, 0xdddddd, 0, top + 3.5, 0, g); box(2.2, 2.2, 2.2, 0x9fb4c8, 0, top + 1.1, 0, g); }
+  // 漲停／跌停：整棟發光
+  if (Math.abs(s.pct) >= 9.5) {
+    const glow = isUp(s) ? 0xff2030 : 0x10d060;
+    sideM.emissive.setHex(glow); sideM.emissiveIntensity = 0.55;
+    front.emissive.setHex(glow); front.emissiveIntensity = 0.25;
+    const l = new THREE.PointLight(glow, 120, 40, 1.4); l.position.set(-sign * (s.w / 2 + 3), s.h * 0.6, 0); g.add(l);
+  }
+  s.top = top; s.smokeT = 0;
+  colliders.push({ x: s.x, z: s.z, hw: s.w / 2 + 0.8, hd: s.d / 2 + 0.8 });
+}
+STOCKS_DATA.forEach(makeBuilding);
+
+/* 背景遠景樓群 */
+{
+  const tex = windowTex(128, 256, 0.4);
+  for (let i = 0; i < 22; i++) {
+    const w = rnd(7, 12), h = rnd(12, 40), x = -66 + i * 6.3 + rnd(-1, 1), z = rnd(-78, -68);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 8), new THREE.MeshLambertMaterial({ color: pick([0xb9c4d4, 0xc8bfb4, 0xaab8c0]), map: tex }));
+    b.position.set(x, h / 2, z); scene.add(b);
+  }
+}
+
+/* ===================================================================
+ * 6. 大公園：草地、樹、路燈、長椅、報紙攤
+ * =================================================================== */
+flat(PARK.w, PARK.d, 0x4cbf4a, PARK.x, PARK.z, 0.035);
+flat(PARK.w, 2.4, 0xd9c9a0, PARK.x, PARK.z, 0.045);
+flat(2.4, PARK.d, 0xd9c9a0, PARK.x, PARK.z, 0.046);
+function tree(x, z, s = 1) {
+  box(0.5 * s, 2.2 * s, 0.5 * s, 0x7a5230, x, 1.1 * s, z);
+  const top = new THREE.Mesh(new THREE.IcosahedronGeometry(1.7 * s, 0), new THREE.MeshLambertMaterial({ color: pick([0x3fa64a, 0x56b84a, 0x2f8f3f]), flatShading: true }));
+  top.position.set(x, 3.2 * s, z); top.castShadow = true; scene.add(top);
+}
+[[21, -3], [47, -3], [47, 23], [21, 23], [26, 23], [42, 23], [47, 10], [21, 14]].forEach(([x, z]) => tree(x, z, rnd(0.9, 1.25)));
+function lamp(x, z) {
+  box(0.2, 4.2, 0.2, 0x33363c, x, 2.1, z);
+  const h = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
+  h.position.set(x, 4.3, z); scene.add(h);
+  const l = new THREE.PointLight(0xffb85a, 18, 12, 1.5); l.position.set(x, 4, z); scene.add(l);
+}
+lamp(34, 2.8); lamp(34, 17.2); lamp(22.5, 10);
+
+BENCHES.forEach(b => {
+  const g = new THREE.Group(); g.position.set(b.x, 0, b.z); g.rotation.y = b.r; scene.add(g);
+  box(2.8, 0.14, 0.75, 0xb0743c, 0, 0.5, 0, g);
+  box(2.8, 0.6, 0.12, 0xb0743c, 0, 0.88, -0.34, g);
+  [[-1.2, 0.25], [1.2, 0.25], [-1.2, -0.28], [1.2, -0.28]].forEach(([lx, lz]) => box(0.12, 0.5, 0.12, 0x2d2d2d, lx, 0.25, lz, g));
+  b.occ = null;
+});
+
+/** 小攤位／矮房子 */
+function booth(x, z, col, label, w = 3.4, d = 2.4) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  box(w, 2.3, d, col, 0, 1.15, 0, g);
+  // 紅白條紋遮陽棚
+  const awn = canvasTex(128, 32, (c, W, H) => { for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#fff' : '#e53935'; c.fillRect(i * 16, 0, 16, H); } });
+  const a = box(w + 0.6, 0.2, d + 0.8, new THREE.MeshLambertMaterial({ map: awn }), 0, 2.45, 0.3, g); a.rotation.x = 0.12;
+  box(w * 0.8, 1, 0.1, 0x2a2a2a, 0, 1.5, d / 2 + 0.02, g);
+  const s = textSprite(label, { fg: '#fff', bg: 'rgba(220,40,50,.95)', size: 46, scale: 0.016 }); s.position.set(0, 3.5, 0); g.add(s);
+  colliders.push({ x, z, hw: w / 2 + 0.1, hd: d / 2 + 0.1 });
+  return g;
+}
+booth(STAND.x, STAND.z, 0x2f6fb0, '大跌救星：報紙攤');
+for (let i = 0; i < 4; i++) box(0.7, 0.05, 0.9, 0xf2eee2, STAND.x - 0.9 + i * 0.6, 1.0 + i * 0.012, STAND.z + 1.4);
+
+/* ===================================================================
+ * 7. 080 交易大廳
+ * =================================================================== */
+{
+  const g = new THREE.Group(); g.position.set(HALL.x, 0, HALL.z); scene.add(g);
+  box(HALL.w, 5, HALL.d, 0x2a2f7a, 0, 2.5, 0, g);
+  box(HALL.w + 0.6, 0.4, HALL.d + 0.6, 0xffd84a, 0, 5.2, 0, g);
+  box(4, 3, 0.1, 0x99ccff, 0, 1.6, HALL.d / 2 + 0.03, g);      // 玻璃門
+  const board = canvasTex(512, 200, (x, w, h) => {
+    x.fillStyle = '#000050'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#ffff55'; x.lineWidth = 10; x.strokeRect(5, 5, w - 10, h - 10);
+    x.fillStyle = '#ffff55'; x.font = `bold 78px ${FONT}`; x.textAlign = 'center'; x.fillText('080', w / 2, 88);
+    x.fillStyle = '#55ff55'; x.font = `bold 54px ${FONT}`; x.fillText('交易大廳', w / 2, 160);
+  });
+  const sb = new THREE.Mesh(new THREE.PlaneGeometry(9, 3.5), new THREE.MeshBasicMaterial({ map: board }));
+  sb.position.set(0, 7.6, HALL.d / 2 - 0.5); g.add(sb);
+  [-3.5, 3.5].forEach(px => box(0.3, 2.6, 0.3, 0x444444, px, 6, HALL.d / 2 - 0.6, g));
+  // 旁邊的顯眼看板
+  const side = canvasTex(256, 384, (x, w, h) => {
+    x.fillStyle = '#ffd84a'; x.fillRect(0, 0, w, h); x.fillStyle = '#c62828'; x.font = `bold 44px ${FONT}`; x.textAlign = 'center';
+    ['今日焦點', '長榮跌停', '廣達漲停', '歡迎聊天'].forEach((t, i) => x.fillText(t, w / 2, 70 + i * 88));
+  });
+  const sp = new THREE.Mesh(new THREE.PlaneGeometry(3, 4.5), new THREE.MeshBasicMaterial({ map: side }));
+  sp.position.set(HALL.w / 2 + 2.6, 3.6, HALL.d / 2 - 1); g.add(sp);
+  box(0.25, 1.4, 0.25, 0x444444, HALL.w / 2 + 2.6, 0.7, HALL.d / 2 - 1.1, g);
+  colliders.push({ x: HALL.x, z: HALL.z, hw: HALL.w / 2, hd: HALL.d / 2 });
+}
+
+/* ===================================================================
+ * 8. 韭菜競技場＋沙包 NPC
+ * =================================================================== */
+const inArena = p => Math.abs(p.x - ARENA.x) < ARENA.h && Math.abs(p.z - ARENA.z) < ARENA.h;
+const ARENA_Y = 0.45;
+{
+  const A = ARENA, S = A.h * 2;
+  box(S, 0.45, S, 0x1e3a8a, A.x, 0.225, A.z);
+  const floor = canvasTex(512, 512, (x, w, h) => {
+    x.fillStyle = '#e8dcc0'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#c62828'; x.lineWidth = 14; x.strokeRect(30, 30, w - 60, h - 60);
+    x.fillStyle = '#c62828'; x.font = `bold 92px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('PVP', w / 2, h / 2 - 70); x.font = `bold 76px ${FONT}`; x.fillText('韭菜競技場', w / 2, h / 2 + 50);
+  });
+  flat(S - 0.6, S - 0.6, new THREE.MeshLambertMaterial({ map: floor }), A.x, A.z, ARENA_Y + 0.01);
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => box(0.45, 2.6, 0.45, 0xeeeeee, A.x + a * (A.h - 0.25), 1.5, A.z + b * (A.h - 0.25)));
+  const rope = new THREE.MeshLambertMaterial({ color: 0xe0202e, emissive: 0x400000 });
+  [1.0, 1.5, 2.0].forEach(y => {
+    box(S - 0.5, 0.09, 0.09, rope, A.x, y + 0.45, A.z - A.h + 0.25);
+    box(S - 0.5, 0.09, 0.09, rope, A.x, y + 0.45, A.z + A.h - 0.25);
+    box(0.09, 0.09, S - 0.5, rope, A.x + A.h - 0.25, y + 0.45, A.z);
+    box(0.09, 0.09, S - 0.5, rope, A.x - A.h + 0.25, y + 0.45, A.z);
+  });
+}
+/** 沙包：會晃、被打會飄 -999 */
+const SANDBAGS = [];
+function makeSandbag(label, x, z, color, tie) {
+  const root = new THREE.Group(); root.position.set(x, ARENA_Y, z); scene.add(root);
+  const pivot = new THREE.Group(); root.add(pivot);          // 以底部為支點搖晃
+  box(1.1, 0.25, 1.1, 0x333333, 0, 0.12, 0, root);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, 1.9, 12), mat(color));
+  body.position.y = 1.2; body.castShadow = true; pivot.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10), mat(color)); head.position.y = 2.15; head.castShadow = true; pivot.add(head);
+  const dark = mat(0x111111);
+  box(0.12, 0.14, 0.05, dark, -0.2, 2.25, 0.58, pivot); box(0.12, 0.14, 0.05, dark, 0.2, 2.25, 0.58, pivot);
+  box(0.3, 0.06, 0.05, mat(0xc0392b), 0, 2.0, 0.6, pivot);
+  if (tie) { box(0.16, 0.7, 0.05, mat(0xd32f2f), 0, 1.45, 0.7, pivot); box(1.1, 0.12, 0.05, mat(0x222222), 0, 1.85, 0.68, pivot); }
+  else box(1.3, 0.15, 1.3, mat(0x222222), 0, 2.6, 0, pivot);   // 主力戴墨鏡帽
+  const tag = textSprite(label, { fg: '#fff', bg: 'rgba(200,30,40,.9)', size: 44 }); tag.position.y = 3.3; root.add(tag);
+  const sb = { root, pivot, x, z, tilt: new THREE.Vector2(), vel: new THREE.Vector2(), label };
+  SANDBAGS.push(sb);
+  colliders.push({ x, z, hw: 0.6, hd: 0.6 });
+  return sb;
+}
+makeSandbag('外資', ARENA.x - 2.5, ARENA.z - 1, 0xf0e6d0, true);
+makeSandbag('主力', ARENA.x + 2.5, ARENA.z - 1, 0xd8c9a8, false);
+
+/** 飄浮傷害數字 */
+const floaters = [];
+function damageText(x, y, z, text = '-999') {
+  const s = textSprite(text, { fg: '#ff2a2a', bg: null, size: 64, scale: 0.02 });
+  s.position.set(x + rnd(-0.4, 0.4), y, z); scene.add(s);
+  floaters.push({ s, t: 0 });
+}
+function hitSandbag(sb, dir, power = 1) {
+  sb.vel.x += dir.x * 6 * power; sb.vel.y += dir.z * 6 * power;
+  damageText(sb.x, ARENA_Y + 3, sb.z);
+  sfx.hit();
+}
+
+/* ===================================================================
+ * 9. 煙霧粒子（跌停冒煙）
+ * =================================================================== */
+const fx = [];
+const smokeGeo = new THREE.IcosahedronGeometry(1, 0);
+function smoke(x, y, z) {
+  const m = new THREE.MeshLambertMaterial({ color: 0x8a8a8a, transparent: true, opacity: 0.75, flatShading: true });
+  const o = new THREE.Mesh(smokeGeo, m); o.position.set(x + rnd(-2, 2), y, z + rnd(-2, 2)); scene.add(o);
+  fx.push({ o, t: 0, life: 6, up(dt) { o.position.y += 0.9 * dt; o.position.x += 0.25 * dt; o.scale.setScalar(0.6 + this.t * 0.35); o.rotation.y += dt * 0.3; m.opacity = 0.75 * (1 - this.t / this.life); } });
+}
+
+/* ===================================================================
+ * 10. 角色（積木小人）
+ * =================================================================== */
+function makeChar(o) {
+  const root = new THREE.Group(), pose = new THREE.Group(); root.add(pose); scene.add(root);
+  const shirt = mat(o.shirt), pants = mat(0x2a3a6a), skin = mat(0xf3cba6), dark = mat(0x1d1d1d);
+  const limb = (x, y, w, h, m, hand) => {
+    const p = new THREE.Group(); p.position.set(x, y, 0); pose.add(p);
+    box(w, h, w, m, 0, -h / 2, 0, p);
+    if (hand) box(w * 0.95, 0.17, w * 0.95, skin, 0, -h - 0.06, 0, p);
+    return p;
+  };
+  const legL = limb(-0.17, 0.85, 0.27, 0.85, pants), legR = limb(0.17, 0.85, 0.27, 0.85, pants);
+  box(0.72, 0.78, 0.4, shirt, 0, 1.22, 0, pose);
+  const armL = limb(-0.48, 1.58, 0.2, 0.62, shirt, true), armR = limb(0.48, 1.58, 0.2, 0.62, shirt, true);
+  box(0.52, 0.5, 0.48, skin, 0, 1.88, 0, pose);
+  box(0.08, 0.09, 0.02, dark, -0.12, 1.93, 0.25, pose); box(0.08, 0.09, 0.02, dark, 0.12, 1.93, 0.25, pose);
+  box(0.06, 0.06, 0.02, mat(0xff9e9e), -0.2, 1.82, 0.25, pose); box(0.06, 0.06, 0.02, mat(0xff9e9e), 0.2, 1.82, 0.25, pose);
+  box(0.14, 0.04, 0.02, mat(0xa0524a), 0, 1.76, 0.25, pose);
+  box(0.56, 0.14, 0.52, 0x2a1a10, 0, 2.15, 0, pose);                  // 頭髮
+  const hat = new THREE.Group(); pose.add(hat);
+  // 蓋在身上的白色「新聞」報紙
+  const paperTex = canvasTex(128, 180, (x, w, h) => {
+    x.fillStyle = '#fbfaf5'; x.fillRect(0, 0, w, h); x.fillStyle = '#111'; x.font = `bold 44px ${FONT}`; x.textAlign = 'center'; x.fillText('新聞', w / 2, 52);
+    x.fillRect(10, 64, w - 20, 4); x.fillStyle = '#999'; for (let i = 0; i < 9; i++) x.fillRect(12, 78 + i * 10, rnd(60, 104), 4);
+  });
+  const paper = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.4, 0.03), new THREE.MeshLambertMaterial({ map: paperTex }));
+  paper.position.set(0, 1.15, 0.27); paper.visible = false; pose.add(paper);
+  const ch = { root, pose, legL, legR, armL, armR, hat, shirt, paper, phase: 0, punchT: 0, label: null, bubble: null, bubbleT: 0 };
+  setHat(ch, o.hat); setName(ch, o.name, o.me);
+  return ch;
+}
+/** 頭飾：none / helmet 黃色工地安全帽 / leek 韭菜頭飾 */
+function setHat(ch, style) {
+  ch.hat.clear();
+  if (style === 'helmet') {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xffcc00));
+    m.position.y = 2.12; m.castShadow = true; ch.hat.add(m); box(0.76, 0.04, 0.76, 0xffcc00, 0, 2.13, 0.05, ch.hat);
+    box(0.06, 0.1, 0.5, 0xe0b000, 0, 2.42, 0, ch.hat);
+  }
+  if (style === 'leek') {
+    box(0.3, 0.16, 0.3, 0xf4f4e8, 0, 2.28, 0, ch.hat);
+    [[-0.1, 0.35, -0.25], [0.08, 0.5, 0.1], [0.14, 0.4, 0.35], [-0.14, 0.45, 0.2]].forEach(([x, h, rz]) => {
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.07, h, 0.07), mat(0x2fb84a));
+      l.position.set(x + Math.sin(rz) * h / 2 * -1, 2.36 + h / 2, 0); l.rotation.z = rz; l.castShadow = true; ch.hat.add(l);
+    });
+  }
+}
+function setName(ch, name, me) {
+  dispose(ch.label);
+  ch.label = textSprite(name, { fg: me ? '#7dff7d' : '#ffff66', size: 36 }); ch.label.position.y = 2.75; ch.root.add(ch.label);
+}
+/** 頭上冒對話氣泡（預設 4 秒） */
+function say(ch, text, sec = 4) {
+  dispose(ch.bubble);
+  ch.bubble = bubbleSprite(text); ch.bubble.position.y = 3.1; ch.root.add(ch.bubble); ch.bubbleT = sec;
+}
+function animChar(ch, dt, moving) {
+  if (moving) ch.phase += dt * 9; else ch.phase *= 0.85;
+  const a = Math.sin(ch.phase) * (moving ? 0.7 : 0);
+  ch.legL.rotation.x = a; ch.legR.rotation.x = -a;
+  if (ch.punchT > 0) {             // 雙手快速輪流往前出拳
+    ch.punchT -= dt;
+    const k = 1 - ch.punchT / 0.4;
+    ch.armL.rotation.x = -1.65 * Math.max(0, Math.sin(k * Math.PI * 2));
+    ch.armR.rotation.x = -1.65 * Math.max(0, -Math.sin(k * Math.PI * 2));
+  } else { ch.armL.rotation.x = -a * 0.8; ch.armR.rotation.x = a * 0.8; }
+  if (ch.bubble) { ch.bubbleT -= dt; if (ch.bubbleT <= 0) { dispose(ch.bubble); ch.bubble = null; } }
+}
+/** 躺平在長椅上（頭朝長椅一端），on=false 起身 */
+function lieOnBench(ch, b, on) {
+  if (on) { ch.root.position.set(b.x, 0, b.z); ch.root.rotation.y = b.r + Math.PI / 2; ch.pose.rotation.x = -Math.PI / 2; ch.pose.position.set(0, 0.8, 1.05); }
+  else { ch.pose.rotation.x = 0; ch.pose.position.set(0, 0, 0); }
+  ch.paper.visible = on;
+}
+
+/* ===================================================================
+ * 11. 音效（WebAudio 合成，無外部檔案）
+ * =================================================================== */
+let AC = null;
+const ac = () => { if (!AC) try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} };
+addEventListener('pointerdown', ac, { once: true }); addEventListener('keydown', ac, { once: true });
+function tone(f, dur, type = 'square', vol = 0.04, to) {
+  if (!AC) return; const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime;
+  o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.linearRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  swing() { tone(220, 0.1, 'sawtooth', 0.03, 120); },
+  hit() { tone(140, 0.2, 'square', 0.07, 50); },
+  paper() { tone(1100, 0.05, 'triangle', 0.04); setTimeout(() => tone(1500, 0.1, 'triangle', 0.04), 60); },
+  msg() { tone(700, 0.05, 'triangle', 0.03); },
+};
+
+/* ===================================================================
+ * 12. 玩家、模擬股民
+ * =================================================================== */
+let me;
+const pos = new THREE.Vector3(0, 0, 12);       // 出生在廣場中央
+let yaw = Math.PI, mode = 'walk', bench = null; // mode: walk / sleep
+const cam = { yaw: 0, pitch: 0.38, dist: 11 };
+const keys = new Set(), joy = { x: 0, y: 0 };
+const zzz = textSprite('Zzz...', { fg: '#3a5bd9', bg: 'rgba(255,255,255,.85)', size: 48, scale: 0.014 }); zzz.visible = false; scene.add(zzz);
+
+const bots = [];
+function spawnBots() {
+  for (const d of BOTS) {
+    const b = { ...d, ch: makeChar({ name: d.name, shirt: d.shirt, hat: d.hat }), pos: new THREE.Vector3(), yaw: 0, target: null, wait: 0, atk: rnd(1, 3) };
+    if (d.spot === 'bench') { const bb = BENCHES[3]; bb.occ = d.name; lieOnBench(b.ch, bb, true); b.pos.set(bb.x, 0, bb.z); b.bench = bb; const z = textSprite('Zzz...', { fg: '#3a5bd9', bg: 'rgba(255,255,255,.85)', size: 48, scale: 0.014 }); z.position.set(bb.x, 2.2, bb.z); scene.add(z); }
+    if (d.spot === 'roof') { const s = STOCKS_DATA[0]; b.pos.set(s.x + 2.5, s.top, s.z + 2.5); b.yaw = Math.PI / 2; }
+    if (d.spot === 'arena') { b.pos.set(ARENA.x - 2.5, ARENA_Y, ARENA.z + 0.9); b.yaw = Math.PI; }
+    if (d.spot === 'walk') { b.pos.set(-3, 0, -10); b.target = randStreet(); }
+    if (d.spot === 'hall') { b.pos.set(HALL.x + 3, 0, HALL.z + HALL.d / 2 + 2); b.yaw = 0.4; }
+    bots.push(b);
+  }
+}
+const randStreet = () => new THREE.Vector3(rnd(-4, 4), 0, rnd(-56, 14));
+
+/* ===================================================================
+ * 13. 碰撞、區域判斷
+ * =================================================================== */
+function pushOut(p, r = 0.45) {
+  for (const c of colliders) {
+    const dx = p.x - c.x, dz = p.z - c.z, ox = c.hw + r - Math.abs(dx), oz = c.hd + r - Math.abs(dz);
+    if (ox > 0 && oz > 0) { if (ox < oz) p.x += Math.sign(dx || 1) * ox; else p.z += Math.sign(dz || 1) * oz; }
+  }
+  p.x = clamp(p.x, BOUNDS.x0, BOUNDS.x1); p.z = clamp(p.z, BOUNDS.z0, BOUNDS.z1);
+}
+const inPark = p => Math.abs(p.x - PARK.x) < PARK.w / 2 && Math.abs(p.z - PARK.z) < PARK.d / 2;
+const nearHall = p => Math.abs(p.x - HALL.x) < HALL.w / 2 + 4 && Math.abs(p.z - HALL.z) < HALL.d / 2 + 4;
+function areaOf(p) {
+  if (inArena(p)) return '韭菜競技場';
+  if (inPark(p)) return '睡公園區';
+  if (nearHall(p)) return '080 交易大廳';
+  return '股市大道';
+}
+function myStatus() {
+  if (mode === 'sleep') return '套牢睡公園中';
+  const a = areaOf(pos);
+  if (a === '韭菜競技場') return '競技場揍外資';
+  const s = STOCKS_DATA.find(s => Math.abs(pos.z - s.z) < s.d / 2 + 1 && Math.abs(pos.x - s.x) < s.w / 2 + 5);
+  return s ? `${s.code}樓下看盤` : a;
+}
+
+/* ===================================================================
+ * 14. 080 聊天室
+ * =================================================================== */
+const log = $('log');
+function addLine(html) {
+  const p = document.createElement('p'); p.className = 'mb-0.5 break-all'; p.innerHTML = html;
+  log.appendChild(p); while (log.children.length > 150) log.firstChild.remove(); log.scrollTop = log.scrollHeight;
+}
+const hhmm = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const sys = t => addLine(`<span class="text-[#ff7777]">[${hhmm()}] ${esc(t)}</span>`);
+function chatFrom(name, text, mine) {
+  addLine(`<span class="${mine ? 'text-[#ff8cff]' : 'text-[#55ff55]'}">${esc(name)}</span>：${esc(text)}`);
+}
+function renderUsers() {
+  const list = [{ name: st.avatar.name, status: myStatus(), me: 1 }, ...bots];
+  $('ucount').textContent = `(${list.length})`;
+  $('users').innerHTML = list.map(u => `<li class="truncate"><span class="text-[#55ff55]">${u.me ? '★' : '·'}${esc(u.name)}</span><br><span class="text-[#9fa8ff]">[${esc(u.status)}]</span></li>`).join('');
+}
+function botTalk() {
+  const b = pick(bots), line = pick(BOT_LINES);
+  chatFrom(b.name, line); say(b.ch, line);
+  setTimeout(botTalk, rnd(6000, 10000));
+}
+$('chatF').addEventListener('submit', e => {
+  e.preventDefault();
+  const t = $('msg').value.trim(); if (!t) return;
+  chatFrom(st.avatar.name, t, true); say(me, t, 4); sfx.msg();
+  NET.send('chat', { text: t });
+  $('msg').value = '';
+});
+$('msg').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') $('msg').blur(); });
+function setChatOpen(open) {
+  $('body80').style.display = open ? '' : 'none'; $('chatF').style.display = open ? '' : 'none';
+  $('chat').style.height = open ? '' : 'auto'; $('bFold').textContent = open ? '收合' : '展開';
+  $('bFold').setAttribute('aria-label', open ? '收合聊天室' : '展開聊天室');
+}
+let chatOpen = innerWidth > 640;
+setChatOpen(chatOpen);
+$('bFold').addEventListener('click', () => setChatOpen(chatOpen = !chatOpen));
+$('bChat').addEventListener('click', () => { setChatOpen(chatOpen = true); $('msg').focus(); });
+
+/* ===================================================================
+ * 15. 互動（E 鍵）、揮拳（Space）
+ * =================================================================== */
+function toast(t) { const d = document.createElement('div'); d.className = 'toast bg-yellow-300 text-slate-900 font-bold px-4 py-1.5 rounded-full shadow'; d.textContent = t; $('toast').appendChild(d); setTimeout(() => d.remove(), 2700); }
+const dist2 = (p, x, z) => Math.hypot(p.x - x, p.z - z);
+
+/** 依位置找出目前可做的事 */
+function findAction() {
+  if (mode === 'sleep') return { t: 'E 或移動鍵 起身', f: wake };
+  if (dist2(pos, STAND.x, STAND.z) < 3.8) return { t: 'E 領一份報紙（免費）', f: takePaper };
+  for (const b of BENCHES) if (dist2(pos, b.x, b.z) < 2.3)
+    return b.occ ? { t: `${b.occ} 正在這張長椅睡覺` } : { t: 'E 躺平睡公園', f: () => sleepOn(b) };
+  if (nearHall(pos)) return { t: '080 交易大廳：Enter 打開聊天室' };
+  if (inArena(pos)) return { t: 'Space 揮拳揍沙包' };
+  return null;
+}
+let action = null;
+const doAction = () => { action = findAction(); action?.f?.(); };
+function takePaper() { st.papers++; sfx.paper(); toast(`領到報紙！目前 ${st.papers} 份`); updateStatusBar(); }
+function sleepOn(b) {
+  mode = 'sleep'; bench = b; b.occ = st.avatar.name;
+  if (st.papers > 0) st.papers--;
+  pos.set(b.x, 0, b.z); lieOnBench(me, b, true);
+  zzz.visible = true; say(me, '套牢睡公園中', 4);
+  NET.send('anim', { mode: 'sleep', bench: BENCHES.indexOf(b) });
+  updateStatusBar();
+}
+function wake() {
+  const b = bench; mode = 'walk'; b.occ = null; bench = null; zzz.visible = false;
+  lieOnBench(me, b, false);
+  pos.set(b.x + Math.sin(b.r) * -1.4 + 0, 0, b.z + Math.cos(b.r) * 1.4);
+  NET.send('anim', { mode: 'walk' });
+}
+let punchCd = 0;
+function punch() {
+  if (mode !== 'walk' || punchCd > 0) return;
+  punchCd = 0.4; me.punchT = 0.4; sfx.swing();
+  NET.send('anim', { mode: 'punch' });
+  const f = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+  for (const sb of SANDBAGS) {
+    const v = new THREE.Vector3(sb.x - pos.x, 0, sb.z - pos.z), d = v.length();
+    if (d < 2.2 && v.normalize().dot(f) > 0.25) hitSandbag(sb, f);
+  }
+}
+
+/* ===================================================================
+ * 16. 輸入
+ * =================================================================== */
+const typing = () => document.activeElement === $('msg') || document.activeElement === $('nick');
+const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+addEventListener('keydown', e => {
+  if (typing() || !st.entered) return;
+  if (e.key === 'Enter') { setChatOpen(chatOpen = true); $('msg').focus(); e.preventDefault(); return; }
+  if (e.code === 'Space') { e.preventDefault(); punch(); return; }
+  if (e.code === 'KeyE') { doAction(); return; }
+  if (MOVE_KEYS.includes(e.code)) { if (mode === 'sleep') wake(); e.preventDefault(); }
+  keys.add(e.code);
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+let drag = null;
+canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; canvas.setPointerCapture(e.pointerId); $('msg').blur(); });
+canvas.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  cam.yaw -= (e.clientX - drag.x) * 0.006; cam.pitch = clamp(cam.pitch + (e.clientY - drag.y) * 0.004, 0.1, 1.25);
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+canvas.addEventListener('pointerup', () => drag = null);
+canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam.dist + e.deltaY * 0.01, 5, 30); }, { passive: false });
+{ // 觸控搖桿
+  const j = $('joy'), k = $('knob'); let id = null;
+  const mv = e => { const r = j.getBoundingClientRect(); let x = e.clientX - r.left - 60, y = e.clientY - r.top - 60; const l = Math.hypot(x, y); if (l > 45) { x *= 45 / l; y *= 45 / l; } joy.x = x / 45; joy.y = y / 45; k.style.transform = `translate(${x}px,${y}px)`; if (mode === 'sleep') wake(); };
+  j.addEventListener('pointerdown', e => { id = e.pointerId; j.setPointerCapture(id); mv(e); });
+  j.addEventListener('pointermove', e => e.pointerId === id && mv(e));
+  const end = () => { id = null; joy.x = joy.y = 0; k.style.transform = ''; };
+  j.addEventListener('pointerup', end); j.addEventListener('pointercancel', end);
+  $('tE').addEventListener('click', doAction); $('tP').addEventListener('click', punch);
+}
+
+/* ===================================================================
+ * 17. 建立角色視窗
+ * =================================================================== */
+$('swShirt').innerHTML = SHIRTS.map(c => { const h = '#' + c.toString(16).padStart(6, '0'); return `<button type="button" data-v="${c}" aria-label="上衣 ${h}" class="w-11 h-11 rounded-lg border-4 border-transparent" style="background:${h}"></button>`; }).join('');
+$('swHat').innerHTML = HATS.map(([v, l]) => `<button type="button" data-v="${v}" class="px-3 h-11 rounded-lg border-2 border-slate-300 bg-white font-bold">${l}</button>`).join('');
+$('swShirt').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { st.avatar.shirt = +b.dataset.v; applyAvatar(); } });
+$('swHat').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { st.avatar.hat = b.dataset.v; applyAvatar(); } });
+$('nick').addEventListener('input', () => { st.avatar.name = $('nick').value.trim().slice(0, 10) || '無名股民'; applyAvatar(); });
+function applyAvatar() {
+  const a = st.avatar;
+  $('swShirt').querySelectorAll('button').forEach(b => b.style.borderColor = b.dataset.v == a.shirt ? '#0f172a' : 'transparent');
+  $('swHat').querySelectorAll('button').forEach(b => { const on = b.dataset.v === a.hat; b.style.background = on ? '#fde047' : '#fff'; b.style.borderColor = on ? '#0f172a' : '#cbd5e1'; });
+  if (!me) return;
+  me.shirt.color.setHex(a.shirt); setHat(me, a.hat); setName(me, a.name, true);
+  updateStatusBar();
+  try { localStorage.setItem('stockpark.avatar', JSON.stringify(a)); } catch (e) {}
+}
+$('go').addEventListener('click', () => {
+  $('mk').style.display = 'none';
+  if (!st.entered) {
+    st.entered = true; pos.set(0, 0, 12);
+    sys(`歡迎 ${st.avatar.name} 進入台股大公園！`);
+    NET.send('join', { ...st.avatar });
+  }
+});
+function updateStatusBar() {
+  $('sbName').textContent = st.avatar.name; $('sbPaper').textContent = st.papers; $('sbArea').textContent = areaOf(pos);
+}
+
+/* ===================================================================
+ * 18. 主迴圈
+ * =================================================================== */
+const clock = new THREE.Clock();
+const camTarget = new THREE.Vector3(), camPos = new THREE.Vector3();
+let uiT = 0, netT = 0;
+function loop() {
+  const dt = Math.min(clock.getDelta(), 0.05), now = clock.elapsedTime;
+  punchCd -= dt;
+
+  // --- 玩家移動（相對於鏡頭方向） ---
+  let mx = 0, mz = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) mz += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) mz -= 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+  mx += joy.x; mz -= joy.y;
+  const moving = mode === 'walk' && Math.hypot(mx, mz) > 0.1;
+  if (moving) {
+    const sp = 7 * Math.min(1, Math.hypot(mx, mz));
+    const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
+    let vx = fx * mz + rx * mx, vz = fz * mz + rz * mx; const n = Math.hypot(vx, vz); vx /= n; vz /= n;
+    pos.x += vx * sp * dt; pos.z += vz * sp * dt; yaw = Math.atan2(vx, vz);
+  }
+  if (mode === 'walk') {
+    pushOut(pos); pos.y = inArena(pos) ? ARENA_Y : 0;
+    me.root.position.copy(pos); me.root.rotation.y = yaw;
+  } else {
+    zzz.position.set(bench.x, 2.2 + Math.sin(now * 2) * 0.15, bench.z);
+  }
+  animChar(me, dt, moving);
+
+  // --- 模擬股民 ---
+  for (const b of bots) {
+    let mv = false;
+    if (b.spot === 'walk') {
+      const v = b.target.clone().sub(b.pos); v.y = 0; const d = v.length(); b.wait -= dt;
+      if (d < 0.5) { b.target = randStreet(); b.wait = rnd(0.5, 3); }
+      else if (b.wait <= 0) { v.normalize(); b.pos.addScaledVector(v, 2.6 * dt); b.yaw = Math.atan2(v.x, v.z); mv = true; }
+    }
+    if (b.spot === 'arena') {          // 韭菜王固定揍外資
+      b.atk -= dt;
+      if (b.atk <= 0) { b.atk = rnd(1.8, 3.5); b.ch.punchT = 0.4; hitSandbag(SANDBAGS[0], new THREE.Vector3(0, 0, -1), 0.7); }
+    }
+    if (b.spot !== 'bench') { b.ch.root.position.copy(b.pos); b.ch.root.rotation.y = b.yaw; }
+    animChar(b.ch, dt, mv);
+  }
+
+  // --- 沙包搖晃（彈簧） ---
+  for (const sb of SANDBAGS) {
+    sb.vel.x += -sb.tilt.x * 40 * dt; sb.vel.y += -sb.tilt.y * 40 * dt; sb.vel.multiplyScalar(Math.max(0, 1 - 3 * dt));
+    sb.tilt.addScaledVector(sb.vel, dt); sb.tilt.clampLength(0, 0.7);
+    sb.pivot.rotation.z = -sb.tilt.x; sb.pivot.rotation.x = sb.tilt.y;
+  }
+  // --- 飄浮傷害數字 ---
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i]; f.t += dt; f.s.position.y += 1.6 * dt; f.s.material.opacity = 1 - f.t / 1.2;
+    if (f.t > 1.2) { dispose(f.s); floaters.splice(i, 1); }
+  }
+  // --- 跌停大樓冒煙 ---
+  for (const s of STOCKS_DATA) if (s.pct <= -9.5) { s.smokeT -= dt; if (s.smokeT <= 0) { s.smokeT = 0.45; smoke(s.x, s.top + 0.5, s.z); } }
+  for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; f.t += dt; f.up(dt); if (f.t >= f.life) { scene.remove(f.o); f.o.material.dispose(); fx.splice(i, 1); } }
+
+  // --- 第三人稱鏡頭（斜後方跟隨） ---
+  camTarget.set(pos.x, pos.y + 1.6, pos.z);
+  camPos.set(camTarget.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, camTarget.y + Math.sin(cam.pitch) * cam.dist, camTarget.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist);
+  camera.position.lerp(camPos, Math.min(1, dt * 8)); camera.lookAt(camTarget);
+
+  // --- UI 更新 ---
+  uiT -= dt;
+  if (uiT <= 0) { uiT = 0.25; action = findAction(); $('hint').textContent = st.entered ? (action?.t || '') : ''; updateStatusBar(); }
+  // --- 多人連線：定時送出自己的位置（目前 NET.send 是空的） ---
+  netT -= dt;
+  if (netT <= 0) { netT = 0.1; if (st.entered) NET.send('move', { x: pos.x, y: pos.y, z: pos.z, yaw, mode }); }
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+/* ===================================================================
+ * 19. 啟動（重新發佈時保留角色設定）
+ * =================================================================== */
+function start(data) {
+  try { const a = JSON.parse(localStorage.getItem('stockpark.avatar') || 'null'); if (a && SHIRTS.includes(a.shirt)) Object.assign(st.avatar, a); } catch (e) {}
+  if (data?.avatar) Object.assign(st.avatar, data.avatar);
+  if (typeof data?.papers === 'number') st.papers = data.papers;
+  $('nick').value = st.avatar.name;
+  me = makeChar({ ...st.avatar, me: true });
+  me.root.position.copy(pos); me.root.rotation.y = yaw;
+  applyAvatar();
+  spawnBots();
+  window.claude?.hot?.snapshot(() => ({ avatar: st.avatar, papers: st.papers, entered: st.entered }));
+  if (data?.entered) { st.entered = true; $('mk').style.display = 'none'; }
+  $('go').disabled = false; $('go').textContent = '進入台股世界';
+  sys('歡迎光臨 080 聊天室，請勿洗版');
+  renderUsers(); setInterval(renderUsers, 2000);
+  setTimeout(botTalk, rnd(3000, 5000));
+  camera.position.set(0, 8, 24);
+  loop();
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+<script>
+setTimeout(() => { const g = document.getElementById('go'); if (g && g.disabled) g.textContent = '3D 引擎載入失敗，請重新整理'; }, 15000);
+</script>
+</body>
+</html>
