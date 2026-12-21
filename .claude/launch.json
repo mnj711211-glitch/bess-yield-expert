@@ -289,9 +289,23 @@
     {
       "name": "Drink Order",
       "runtimeExecutable": "npx",
-      "runtimeArgs": ["serve", "業務戰情表-firebase/public", "-p", "3019", "--no-clipboard"],
+      "runtimeArgs": [
+        "serve",
+        "業務戰情表-firebase/public",
+        "-p",
+        "3019",
+        "--no-clipboard"
+      ],
       "port": 3019,
       "url": "http://localhost:3019"
+    },
+    {
+      "name": "Stock Park Online",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "stock-city/server/server.js"
+      ],
+      "port": 3020
     }
   ]
 }

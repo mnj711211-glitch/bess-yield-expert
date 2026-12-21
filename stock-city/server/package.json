@@ -1,0 +1,22 @@
+{
+  "name": "stock-park-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "台股大公園 Online 多人連線伺服器（Express + Socket.io + 證交所行情）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "fake": "node fake-player.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "three": "0.160.0"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  }
+}

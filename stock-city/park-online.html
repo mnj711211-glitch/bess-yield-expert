@@ -34,6 +34,8 @@
   <span>暱稱 <b id="sbName" class="text-lime-300">少年股神</b></span>
   <span>報紙 <b id="sbPaper" class="text-yellow-300">0</b> 份</span>
   <span>所在 <b id="sbArea" class="text-sky-300">股市大道</b></span>
+  <span>行情 <b id="sbMkt" class="text-orange-300">示範資料</b></span>
+  <span id="sbNet" class="text-slate-300">單機模式</span>
   <span class="fine-only text-slate-300">WASD 移動 · E 互動 · Space 揮拳 · 拖曳轉視角</span>
   <button id="bChat" class="ml-auto btn80 text-sm">080 聊天室</button>
 </div>
@@ -44,7 +46,7 @@
     <span>080 聊天室 · 台股大公園館</span>
     <button id="bFold" class="btn80 text-xs" aria-label="收合聊天室">收合</button>
   </div>
-  <div class="overflow-hidden bg-black text-[#55ff55] text-sm py-0.5 border-y border-[#5555ff]"><span class="mq">歡迎來到台股大公園！今日長榮跌停，公園長椅熱烈預約中…　廣達漲停，頂樓吹風請排隊…　競技場今日特價：外資、主力隨你揍</span></div>
+  <div class="overflow-hidden bg-black text-[#55ff55] text-sm py-0.5 border-y border-[#5555ff]"><span class="mq" id="mq">歡迎來到台股大公園！今日長榮跌停，公園長椅熱烈預約中…　廣達漲停，頂樓吹風請排隊…　競技場今日特價：外資、主力隨你揍</span></div>
   <div id="body80" class="flex-1 flex min-h-0">
     <div id="log" class="flex-1 overflow-auto p-2 text-[15px] leading-snug bevel-in m-1 bg-black/40"></div>
     <div class="w-[42%] flex flex-col m-1 ml-0">
@@ -115,7 +117,8 @@ const STOCKS_DATA = [
   { code: '2382', name: '廣達',       pct:  9.8, side: 'R', z: -29, w: 9,  d: 9,  h: 19, color: 0x9ca0b4 },
   { code: '0050', name: '元大台灣50', pct:  0.5, side: 'R', z: -15, w: 9,  d: 9,  h: 24, color: 0xa29aa8 },
 ];
-const STREET_X = 14;                       // 大樓中心離大道中線的距離
+const STREET_X = 14;
+let hallBoard;                             // 080 交易大廳旁看板貼圖（updateBoards 重畫）                       // 大樓中心離大道中線的距離
 
 /** 公園長椅（r：旋轉角度） */
 const BENCHES = [
@@ -149,12 +152,18 @@ const HATS = [['none', '無'], ['helmet', '黃色工地安全帽'], ['leek', '�
 const st = { avatar: { name: '少年股神', shirt: SHIRTS[0], hat: 'helmet' }, papers: 0, entered: false };
 
 /* ===================================================================
- * 2. 多人連線擴充點（目前是空的；第四階段接 Colyseus / Socket.io）
- *    NET.send('move', {...}) / NET.send('chat', {...}) 會在對應地方被呼叫
+ * 2. 多人連線狀態（Socket.io）
+ *    網頁由 server/server.js 送出時會自動連線；直接開檔或在 artifact 裡就是單機模式。
+ *    online：已連上伺服器；joined：已用角色加入，可以送 move／chat／bench／punch。
+ *    連線處理在第 20 節。
  * =================================================================== */
 const NET = {
-  online: false,
-  send(type, data) { /* 之後：room.send(type, data) */ },
+  online: false, joined: false, id: null, sock: null,
+  send(type, data, ack) {
+    if (!this.joined || !this.sock) return false;
+    ack ? this.sock.emit(type, data ?? {}, ack) : this.sock.emit(type, data ?? {});
+    return true;
+  },
 };
 
 /* ===================================================================
@@ -273,8 +282,8 @@ function facadeTex(s) {
     x.fillStyle = '#fff'; x.font = `bold 30px ${FONT}`; x.textAlign = 'center';
     x.fillText(`${s.code} ${s.name}`, W / 2, y0 + 38);
     x.fillStyle = col; x.font = `bold 50px ${FONT}`; x.fillText(pctTxt(s), W / 2, y0 + 92);
-    const lim = limitTxt(s);
-    if (lim) { x.fillStyle = col; x.font = `bold 22px ${FONT}`; x.fillText(lim, W / 2, y0 + 117); }
+    const lim = limitTxt(s), sub = [s.price ? `$${s.price}` : '', lim].filter(Boolean).join('  ');
+    if (sub) { x.fillStyle = col; x.font = `bold 22px ${FONT}`; x.fillText(sub, W / 2, y0 + 117); }
     x.fillStyle = '#20252e'; x.fillRect(W / 2 - 30, H - 34, 60, 34);   // 大門
   });
 }
@@ -299,15 +308,19 @@ function makeBuilding(s) {
    [0.3, 0.35, s.d + 0.3, (s.w + 0.3) / 2, 0], [0.3, 0.35, s.d + 0.3, -(s.w + 0.3) / 2, 0]]
     .forEach(([w, h, d, x, z]) => { const m = box(w, h, d, neon, x, top + 0.18, z, g); m.castShadow = false; });
   if (s.code === '2330') { box(0.35, 7, 0.35, 0xdddddd, 0, top + 3.5, 0, g); box(2.2, 2.2, 2.2, 0x9fb4c8, 0, top + 1.1, 0, g); }
-  // 漲停／跌停：整棟發光
-  if (Math.abs(s.pct) >= 9.5) {
-    const glow = isUp(s) ? 0xff2030 : 0x10d060;
-    sideM.emissive.setHex(glow); sideM.emissiveIntensity = 0.55;
-    front.emissive.setHex(glow); front.emissiveIntensity = 0.25;
-    const l = new THREE.PointLight(glow, 120, 40, 1.4); l.position.set(-sign * (s.w / 2 + 3), s.h * 0.6, 0); g.add(l);
-  }
-  s.top = top; s.smokeT = 0;
+  const glow = new THREE.PointLight(0xffffff, 0, 40, 1.4); glow.position.set(-sign * (s.w / 2 + 3), s.h * 0.6, 0); g.add(glow);
+  Object.assign(s, { sideM, front, neon, glow, top, smokeT: 0 });
   colliders.push({ x: s.x, z: s.z, hw: s.w / 2 + 0.8, hd: s.d / 2 + 0.8 });
+  applyLook(s, true);
+}
+/** 依目前 pct 套用外觀：霓虹紅漲綠跌、漲停／跌停整棟發光。行情更新時呼叫 */
+function applyLook(s, first) {
+  if (!first) { s.front.map.dispose(); s.front.map = facadeTex(s); s.front.needsUpdate = true; }
+  s.neon.color.setHex(isUp(s) ? 0xff2a3a : s.pct < 0 ? 0x18e070 : 0xffffff);
+  const lim = Math.abs(s.pct) >= 9.5, col = isUp(s) ? 0xff2030 : 0x10d060;
+  s.sideM.emissive.setHex(lim ? col : 0); s.sideM.emissiveIntensity = lim ? 0.55 : 0;
+  s.front.emissive.setHex(lim ? col : 0); s.front.emissiveIntensity = lim ? 0.25 : 0;
+  s.glow.color.setHex(col); s.glow.intensity = lim ? 120 : 0;
 }
 STOCKS_DATA.forEach(makeBuilding);
 
@@ -382,15 +395,27 @@ for (let i = 0; i < 4; i++) box(0.7, 0.05, 0.9, 0xf2eee2, STAND.x - 0.9 + i * 0.
   sb.position.set(0, 7.6, HALL.d / 2 - 0.5); g.add(sb);
   [-3.5, 3.5].forEach(px => box(0.3, 2.6, 0.3, 0x444444, px, 6, HALL.d / 2 - 0.6, g));
   // 旁邊的顯眼看板
-  const side = canvasTex(256, 384, (x, w, h) => {
-    x.fillStyle = '#ffd84a'; x.fillRect(0, 0, w, h); x.fillStyle = '#c62828'; x.font = `bold 44px ${FONT}`; x.textAlign = 'center';
-    ['今日焦點', '長榮跌停', '廣達漲停', '歡迎聊天'].forEach((t, i) => x.fillText(t, w / 2, 70 + i * 88));
-  });
-  const sp = new THREE.Mesh(new THREE.PlaneGeometry(3, 4.5), new THREE.MeshBasicMaterial({ map: side }));
+  hallBoard = canvasTex(256, 384, () => {});
+  const sp = new THREE.Mesh(new THREE.PlaneGeometry(3, 4.5), new THREE.MeshBasicMaterial({ map: hallBoard }));
   sp.position.set(HALL.w / 2 + 2.6, 3.6, HALL.d / 2 - 1); g.add(sp);
   box(0.25, 1.4, 0.25, 0x444444, HALL.w / 2 + 2.6, 0.7, HALL.d / 2 - 1.1, g);
   colliders.push({ x: HALL.x, z: HALL.z, hw: HALL.w / 2, hd: HALL.d / 2 });
 }
+/** 依行情更新：交易大廳旁看板＋聊天室跑馬燈（今日最強／最弱） */
+function updateBoards() {
+  const sorted = [...STOCKS_DATA].sort((a, b) => b.pct - a.pct), up = sorted[0], dn = sorted[sorted.length - 1];
+  const word = s => s.pct >= 9.5 ? '漲停' : s.pct <= -9.5 ? '跌停' : s.pct > 0 ? '上漲' : s.pct < 0 ? '下跌' : '平盤';
+  const c = hallBoard.userData.canvas, x = c.getContext('2d'), w = c.width;
+  x.fillStyle = '#ffd84a'; x.fillRect(0, 0, w, c.height); x.textAlign = 'center';
+  [['今日焦點', '#1a1a1a', 44], [`${dn.name}${word(dn)}`, '#16a050', 40], [pctTxt(dn), '#16a050', 40],
+   [`${up.name}${word(up)}`, '#c62828', 40], [pctTxt(up), '#c62828', 40]]
+    .forEach(([t, col, size], i) => { x.fillStyle = col; x.font = `bold ${size}px ${FONT}`; x.fillText(t, w / 2, 62 + i * 72, w - 16); });
+  hallBoard.needsUpdate = true;
+  const park = dn.pct < 0 ? `今日${dn.name}${word(dn)}，公園長椅熱烈預約中…` : '今日全面飄紅，公園長椅空蕩蕩…';
+  const roof = up.pct > 0 ? `${up.name}${word(up)}，頂樓吹風請排隊…` : '今日全面翻綠，頂樓沒人敢上去…';
+  $('mq').textContent = `歡迎來到台股大公園！${park}　${roof}　競技場今日特價：外資、主力隨你揍`;
+}
+updateBoards();
 
 /* ===================================================================
  * 8. 韭菜競技場＋沙包 NPC
@@ -600,13 +625,15 @@ function areaOf(p) {
   if (nearHall(p)) return '080 交易大廳';
   return '股市大道';
 }
-function myStatus() {
-  if (mode === 'sleep') return '套牢睡公園中';
-  const a = areaOf(pos);
+/** 名單上的狀態文字（自己與其他玩家共用） */
+function statusOf(p, sleeping) {
+  if (sleeping) return '套牢睡公園中';
+  const a = areaOf(p);
   if (a === '韭菜競技場') return '競技場揍外資';
-  const s = STOCKS_DATA.find(s => Math.abs(pos.z - s.z) < s.d / 2 + 1 && Math.abs(pos.x - s.x) < s.w / 2 + 5);
+  const s = STOCKS_DATA.find(s => Math.abs(p.z - s.z) < s.d / 2 + 1 && Math.abs(p.x - s.x) < s.w / 2 + 5);
   return s ? `${s.code}樓下看盤` : a;
 }
+const myStatus = () => statusOf(pos, mode === 'sleep');
 
 /* ===================================================================
  * 14. 080 聊天室
@@ -622,20 +649,21 @@ function chatFrom(name, text, mine) {
   addLine(`<span class="${mine ? 'text-[#ff8cff]' : 'text-[#55ff55]'}">${esc(name)}</span>：${esc(text)}`);
 }
 function renderUsers() {
-  const list = [{ name: st.avatar.name, status: myStatus(), me: 1 }, ...bots];
+  const others = [...remotes.values()].map(r => ({ name: r.name, status: statusOf(r.pos, r.bench >= 0), real: 1 }));
+  const list = [{ name: st.avatar.name, status: myStatus(), me: 1 }, ...others, ...bots];
   $('ucount').textContent = `(${list.length})`;
-  $('users').innerHTML = list.map(u => `<li class="truncate"><span class="text-[#55ff55]">${u.me ? '★' : '·'}${esc(u.name)}</span><br><span class="text-[#9fa8ff]">[${esc(u.status)}]</span></li>`).join('');
+  $('users').innerHTML = list.map(u => `<li class="truncate"><span class="${u.real ? 'text-[#7ff]' : 'text-[#55ff55]'}">${u.me ? '★' : u.real ? '◆' : '·'}${esc(u.name)}</span><br><span class="text-[#9fa8ff]">[${esc(u.status)}]</span></li>`).join('');
 }
+/** 單機模式才由前端讓模擬股民講話；連線時改由伺服器統一發送 */
 function botTalk() {
-  const b = pick(bots), line = pick(BOT_LINES);
-  chatFrom(b.name, line); say(b.ch, line);
+  if (!NET.online) { const b = pick(bots), line = pick(BOT_LINES); chatFrom(b.name, line); say(b.ch, line); }
   setTimeout(botTalk, rnd(6000, 10000));
 }
 $('chatF').addEventListener('submit', e => {
   e.preventDefault();
   const t = $('msg').value.trim(); if (!t) return;
-  chatFrom(st.avatar.name, t, true); say(me, t, 4); sfx.msg();
-  NET.send('chat', { text: t });
+  // 連線時送給伺服器，等伺服器廣播回來再顯示（大家看到的順序一致）
+  if (!NET.send('chat', { text: t })) { chatFrom(st.avatar.name, t, true); say(me, t, 4); sfx.msg(); }
   $('msg').value = '';
 });
 $('msg').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') $('msg').blur(); });
@@ -669,27 +697,36 @@ let action = null;
 const doAction = () => { action = findAction(); action?.f?.(); };
 function takePaper() { st.papers++; sfx.paper(); toast(`領到報紙！目前 ${st.papers} 份`); updateStatusBar(); }
 function sleepOn(b) {
+  // 連線時先問伺服器這張長椅有沒有被搶走
+  if (NET.send('bench', { i: BENCHES.indexOf(b), on: true }, res => res?.ok ? doSleep(b) : toast('慢了一步，長椅被搶走了'))) return;
+  doSleep(b);
+}
+function doSleep(b) {
+  if (mode === 'sleep') return;
   mode = 'sleep'; bench = b; b.occ = st.avatar.name;
   if (st.papers > 0) st.papers--;
   pos.set(b.x, 0, b.z); lieOnBench(me, b, true);
   zzz.visible = true; say(me, '套牢睡公園中', 4);
-  NET.send('anim', { mode: 'sleep', bench: BENCHES.indexOf(b) });
   updateStatusBar();
 }
 function wake() {
   const b = bench; mode = 'walk'; b.occ = null; bench = null; zzz.visible = false;
   lieOnBench(me, b, false);
-  pos.set(b.x + Math.sin(b.r) * -1.4 + 0, 0, b.z + Math.cos(b.r) * 1.4);
-  NET.send('anim', { mode: 'walk' });
+  pos.set(b.x + Math.sin(b.r) * -1.4, 0, b.z + Math.cos(b.r) * 1.4);
+  NET.send('bench', { i: BENCHES.indexOf(b), on: false }, () => {});
 }
 let punchCd = 0;
 function punch() {
   if (mode !== 'walk' || punchCd > 0) return;
   punchCd = 0.4; me.punchT = 0.4; sfx.swing();
-  NET.send('anim', { mode: 'punch' });
-  const f = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+  NET.send('punch');                 // 伺服器廣播動作並判定有沒有打到其他玩家
+  punchSandbags(pos, yaw);
+}
+/** 從 p 位置朝 yaw 方向出拳，打到的沙包會晃＋飄 -999（自己與其他玩家的拳都用這個） */
+function punchSandbags(p, yw) {
+  const f = new THREE.Vector3(Math.sin(yw), 0, Math.cos(yw));
   for (const sb of SANDBAGS) {
-    const v = new THREE.Vector3(sb.x - pos.x, 0, sb.z - pos.z), d = v.length();
+    const v = new THREE.Vector3(sb.x - p.x, 0, sb.z - p.z), d = v.length();
     if (d < 2.2 && v.normalize().dot(f) > 0.25) hitSandbag(sb, f);
   }
 }
@@ -750,11 +787,12 @@ $('go').addEventListener('click', () => {
   if (!st.entered) {
     st.entered = true; pos.set(0, 0, 12);
     sys(`歡迎 ${st.avatar.name} 進入台股大公園！`);
-    NET.send('join', { ...st.avatar });
+    tryJoin();
   }
 });
 function updateStatusBar() {
   $('sbName').textContent = st.avatar.name; $('sbPaper').textContent = st.papers; $('sbArea').textContent = areaOf(pos);
+  $('sbNet').textContent = NET.joined ? `線上 ${remotes.size + 1} 人` : NET.online ? '已連線' : '單機模式';
 }
 
 /* ===================================================================
@@ -828,12 +866,126 @@ function loop() {
   // --- UI 更新 ---
   uiT -= dt;
   if (uiT <= 0) { uiT = 0.25; action = findAction(); $('hint').textContent = st.entered ? (action?.t || '') : ''; updateStatusBar(); }
-  // --- 多人連線：定時送出自己的位置（目前 NET.send 是空的） ---
-  netT -= dt;
-  if (netT <= 0) { netT = 0.1; if (st.entered) NET.send('move', { x: pos.x, y: pos.y, z: pos.z, yaw, mode }); }
+  // --- 其他玩家：往伺服器給的位置平滑移動 ---
+  for (const r of remotes.values()) {
+    if (r.bench >= 0) { animChar(r.ch, dt, false); continue; }
+    const d = r.pos.distanceTo(r.tgt);
+    if (d > 8) r.pos.copy(r.tgt); else r.pos.lerp(r.tgt, Math.min(1, dt * 10));
+    r.ch.root.position.copy(r.pos); r.ch.root.rotation.y = r.yaw;
+    animChar(r.ch, dt, d > 0.05);
+  }
+  // --- 多人連線：每 0.1 秒送出自己的位置（真實時間計，不受畫面卡頓影響） ---
+  if (performance.now() - netT > 100) { netT = performance.now(); NET.send('move', { x: pos.x, y: pos.y, z: pos.z, yaw }); }
 
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
+}
+
+/* ===================================================================
+ * 20. 多人連線（Socket.io）
+ *    伺服器事件：player 新玩家、leave 離開、state 全體位置（10 次/秒）、
+ *    chat 聊天、benches 長椅佔用、punch 有人出拳、hit 有人被打中、stocks 行情
+ * =================================================================== */
+const remotes = new Map();               // 其他玩家：id → { name, ch, pos, tgt, yaw, bench }
+function netInit() {
+  if (!/^https?:$/.test(location.protocol)) return;       // 直接開檔就是單機
+  const sc = document.createElement('script');
+  sc.src = '/socket.io/socket.io.js';                      // 只有遊戲伺服器有這個檔
+  sc.onload = () => { if (typeof io === 'function') netConnect(); };
+  document.head.appendChild(sc);
+}
+function netConnect() {
+  const sock = io({ transports: ['websocket', 'polling'] });
+  NET.sock = sock;
+  sock.on('connect', () => { NET.online = true; tryJoin(); });
+  sock.on('disconnect', () => {
+    NET.online = NET.joined = false; clearRemotes();
+    sys('與伺服器斷線，重新連線中…');
+  });
+  sock.on('player', addRemote);
+  sock.on('leave', d => removeRemote(d?.id));
+  sock.on('state', onState);
+  sock.on('chat', m => onChat(m));
+  sock.on('benches', onBenches);
+  sock.on('punch', d => { const r = remotes.get(d?.id); if (r) { r.ch.punchT = 0.4; punchSandbags(r.pos, r.yaw); } });
+  sock.on('hit', onHit);
+  sock.on('stocks', applyMarket);
+}
+/** 進城後且已連線才加入；斷線重連時會再跑一次 */
+function tryJoin() {
+  if (!st.entered || !NET.online || NET.joined) return;
+  NET.sock.emit('join', { ...st.avatar }, res => {
+    if (!res?.ok) { toast(res?.reason === 'full' ? '伺服器客滿，先用單機模式' : '加入失敗，先用單機模式'); return; }
+    NET.joined = true; NET.id = res.id;
+    if (mode === 'sleep') wake();
+    clearRemotes(); res.players.forEach(addRemote);
+    onBenches(res.benches);
+    log.innerHTML = ''; res.history.forEach(m => onChat(m, true));
+    applyMarket(res.stocks);
+    updateStatusBar(); renderUsers();
+  });
+}
+function addRemote(p) {
+  if (!p || p.id === NET.id || remotes.has(p.id)) return;
+  const ch = makeChar({ name: p.name, shirt: p.shirt, hat: p.hat });
+  const v = new THREE.Vector3(p.x, p.y, p.z);
+  remotes.set(p.id, { name: p.name, ch, pos: v.clone(), tgt: v, yaw: p.yaw, bench: -1 });
+  ch.root.position.copy(v);
+}
+function removeRemote(id) {
+  const r = remotes.get(id); if (!r) return;
+  r.ch.root.traverse(o => { if (o.isSprite) { o.material.map?.dispose(); o.material.dispose(); } });
+  scene.remove(r.ch.root); remotes.delete(id);
+}
+const clearRemotes = () => [...remotes.keys()].forEach(removeRemote);
+/** 全體位置：[id, x, y, z, yaw, 長椅編號(-1 = 沒躺)] */
+function onState(list) {
+  if (!NET.joined || !Array.isArray(list)) return;
+  for (const [id, x, y, z, yw, bi] of list) {
+    const r = remotes.get(id); if (!r) continue;
+    r.tgt.set(x, y, z); r.yaw = yw;
+    if (bi !== r.bench) {
+      if (bi >= 0 && BENCHES[bi]) lieOnBench(r.ch, BENCHES[bi], true);
+      else { lieOnBench(r.ch, BENCHES[0], false); r.pos.copy(r.tgt); }
+      r.bench = BENCHES[bi] ? bi : -1;
+    }
+  }
+}
+function onChat(m, quiet) {
+  if (!m) return;
+  if (m.sys) { sys(m.text); return; }
+  const mine = m.id && m.id === NET.id;
+  chatFrom(m.name, m.text, mine);
+  const ch = mine ? me : m.id ? remotes.get(m.id)?.ch : bots.find(b => b.name === m.name)?.ch;
+  if (ch && !quiet) say(ch, m.text, 4);
+  if (!quiet) sfx.msg();
+}
+function onBenches(names) {
+  if (!Array.isArray(names)) return;
+  BENCHES.forEach((b, i) => { b.occ = names[i] ?? null; });
+  if (bench) bench.occ = st.avatar.name;
+}
+/** 被打中：自己被打飛一段；大家都看到 -999 */
+function onHit(h) {
+  if (!h) return;
+  if (h.to === NET.id) {
+    if (mode === 'walk') { pos.x += h.dx * 1.6; pos.z += h.dz * 1.6; pushOut(pos); say(me, pick(['痛！', '主力你很故意', '我只是路過的韭菜']), 2); }
+    damageText(pos.x, pos.y + 2.6, pos.z); sfx.hit();
+  } else {
+    const r = remotes.get(h.to);
+    if (r) { damageText(r.pos.x, r.pos.y + 2.6, r.pos.z); sfx.hit(); }
+  }
+}
+/** 證交所行情 → 大樓外觀、看板、跑馬燈、狀態列 */
+function applyMarket(m) {
+  if (!m?.list?.length) return;
+  for (const q of m.list) {
+    const s = STOCKS_DATA.find(s => s.code === q.code); if (!s) continue;
+    if (s.pct === q.pct && s.price === q.price) continue;
+    s.pct = q.pct; s.price = q.price; applyLook(s);
+  }
+  updateBoards();
+  $('sbMkt').textContent = `證交所 ${m.time ?? ''}${m.open ? ' 盤中' : ''}`;
 }
 
 /* ===================================================================
@@ -852,8 +1004,9 @@ function start(data) {
   if (data?.entered) { st.entered = true; $('mk').style.display = 'none'; }
   $('go').disabled = false; $('go').textContent = '進入台股世界';
   sys('歡迎光臨 080 聊天室，請勿洗版');
-  renderUsers(); setInterval(renderUsers, 2000);
+  renderUsers(); setInterval(() => { renderUsers(); updateStatusBar(); }, 2000);
   setTimeout(botTalk, rnd(3000, 5000));
+  netInit();
   camera.position.set(0, 8, 24);
   loop();
 }

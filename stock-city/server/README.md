@@ -1,0 +1,69 @@
+# 台股大公園 Online — 多人伺服器
+
+一個 Node 服務同時負責：
+
+- 送出遊戲網頁 `../park-online.html`（Three.js 由本機 `node_modules` 提供，不靠 CDN）
+- Socket.io 多人同步：位置、080 聊天、長椅佔位、競技場出拳
+- 每 20 秒（盤中）／10 分鐘（盤後）抓證交所行情，推給所有人改大樓外觀
+
+直接開 `park-online.html` 或放在 Claude artifact 裡會自動變成**單機模式**（artifact 不允許連外部 WebSocket）。
+
+## 本機跑
+
+```powershell
+cd stock-city/server
+npm install
+npm start
+```
+
+開 <http://localhost:3020>。開第二個瀏覽器分頁就是第二個玩家。
+
+沒有朋友一起測時，可以放一個模擬玩家進來（會走路、說話、到擂台出拳、搶長椅）：
+
+```powershell
+npm run fake -- http://localhost:3020 測試股民
+```
+
+## 部署（建議 Render，免費方案可先測）
+
+Firebase Hosting 不能放 WebSocket 長連線，所以伺服器要放在支援長連線的平台。網頁跟伺服器同一個網址，不用另外部署前端。
+
+1. 把 repo 推到 GitHub（Private 也可以）
+2. Render → New → Web Service → 選這個 repo
+3. 設定：
+   - Root Directory：`stock-city/server`
+   - Build Command：`npm install`
+   - Start Command：`npm start`
+4. 部署完開 Render 給的網址即可
+
+Railway、Fly.io 也一樣：工作目錄設 `stock-city/server`、啟動 `npm start`，平台會給 `PORT` 環境變數。
+
+> Render 免費方案閒置 15 分鐘會休眠，第一個人進來要等約 30 秒喚醒。
+
+## 行情來源
+
+| 來源 | 用途 |
+|---|---|
+| `mis.twse.com.tw/stock/api/getStockInfo.jsp` | 即時成交價（z）與昨收（y）算漲跌幅 |
+| `openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL` | MIS 失敗時改用每日收盤 |
+
+要加股票：`server.js` 的 `CODES`／`NAMES`，以及 `park-online.html` 的 `STOCKS_DATA` 一起加（目前都是上市股，代號前綴 `tse_`；上櫃要改 `otc_`）。
+
+## 事件一覽
+
+| 方向 | 事件 | 內容 |
+|---|---|---|
+| 前端 → 伺服器 | `join` | 暱稱、上衣、頭飾（回傳目前玩家、長椅、行情、聊天紀錄） |
+| | `move` | x、y、z、yaw（每 0.1 秒） |
+| | `chat` | 文字（50 字內、0.6 秒 1 則） |
+| | `bench` | 長椅編號、躺下／起身（伺服器決定誰先搶到） |
+| | `punch` | 出拳 |
+| 伺服器 → 前端 | `state` | 全體位置（每 0.1 秒） |
+| | `player`／`leave` | 有人進來／離開 |
+| | `chat`／`benches`／`punch`／`hit`／`stocks` | 聊天、長椅佔用、出拳動作、被打中、行情 |
+
+## 目前還沒做
+
+- 帳號與資料庫（金幣、戰績、捏臉存檔）：目前角色只存在各自瀏覽器
+- 多個房間：所有人在同一個公園，上限 60 人
+- 國定假日判斷：休市日仍會照常抓，拿到的是最近一個交易日的資料

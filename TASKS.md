@@ -23,6 +23,7 @@
 |---|---|---|---|
 | 3 | 韭菜城 3D 原型（城市＋公園睡報紙＋頂樓＋競技場＋080 聊天室） | Claude | 開 stock-city/index.html 或 artifact 韭菜城；WASD 走、E 互動、空白鍵/Q 在擂台打架、Enter 聊天 |
 | 4 | 台股大公園 Online 單機原型（依新規格：廣達漲停、韭菜頭飾、外資／主力沙包 -999、080 交易大廳、頂部狀態列） | Claude | 開 stock-city/park-online.html 或 artifact 台股大公園 Online；報紙攤 E 領報紙、長椅 E 躺平、擂台 Space 揍沙包 |
+| 5 | 台股大公園 Online 第四階段：Socket.io 多人伺服器＋證交所即時行情 | Claude | `cd stock-city/server; npm install; npm start` 開 localhost:3020，開兩個分頁或 `npm run fake` 放模擬玩家；部署見 server/README.md |
 
 ## 完成
 
