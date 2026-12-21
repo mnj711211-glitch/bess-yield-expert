@@ -73,18 +73,30 @@
   </div>
 </div>
 
-<!-- 建立角色 -->
-<div id="mk" class="fixed inset-0 z-40 grid place-items-center bg-sky-950/40 p-4">
-  <div class="w-[min(420px,100%)] max-h-full overflow-auto rounded-2xl bg-white/90 backdrop-blur p-6 shadow-2xl text-slate-900">
-    <h2 class="text-3xl font-black leading-tight">建立你的股民</h2>
-    <p class="text-slate-600 mt-1 mb-4">選好衣服和頭飾，就能走進台股世界。</p>
-    <label for="nick" class="block font-bold mb-1">暱稱</label>
-    <input id="nick" maxlength="10" value="少年股神" class="w-full text-base rounded-lg border border-slate-300 px-3 py-2">
-    <div class="font-bold mt-4 mb-1">上衣顏色</div>
-    <div id="swShirt" class="flex gap-2 flex-wrap"></div>
-    <div class="font-bold mt-4 mb-1">頭飾／配件</div>
-    <div id="swHat" class="flex gap-2 flex-wrap"></div>
-    <button id="go" disabled class="mt-6 w-full h-12 rounded-xl bg-red-600 text-white text-lg font-bold disabled:opacity-50">載入 3D 引擎中…</button>
+<!-- 建立角色：靠左半透明浮動面板，右側是會自轉的 3D 角色預覽 -->
+<div id="mk" class="fixed z-40 inset-x-2 bottom-2 max-h-[56vh] md:inset-x-auto md:left-4 md:top-16 md:bottom-4 md:max-h-none md:w-[400px] flex">
+  <div class="w-full flex flex-col rounded-2xl bg-white/75 backdrop-blur-md shadow-2xl text-slate-900 border border-white/70">
+    <div class="flex-1 overflow-auto p-5 pb-2">
+      <h2 class="text-3xl font-black leading-tight">建立你的股民</h2>
+      <p class="text-slate-600 mt-1 mb-3">換好裝就能走進台股世界，右邊看得到你的樣子。</p>
+      <label for="nick" class="block font-bold mb-1">暱稱</label>
+      <input id="nick" maxlength="10" value="少年股神" class="w-full text-base rounded-lg border border-slate-300 px-3 py-2 bg-white/90">
+      <div class="font-bold mt-3 mb-1">角色稱號</div>
+      <div id="swTitle" class="flex gap-1.5 flex-wrap"></div>
+      <div class="font-bold mt-3 mb-1">上衣顏色</div>
+      <div id="swShirt" class="flex gap-1.5 flex-wrap"></div>
+      <div class="font-bold mt-3 mb-1">服裝款式</div>
+      <div id="swStyle" class="flex gap-1.5 flex-wrap"></div>
+      <div id="printRow" class="mt-2 hidden"><span class="text-sm font-bold text-slate-600 mr-1">帽 T 印字</span><span id="swPrint" class="inline-flex gap-1.5 flex-wrap align-middle"></span></div>
+      <div class="font-bold mt-3 mb-1">頭飾／配件</div>
+      <div id="swHat" class="flex gap-1.5 flex-wrap"></div>
+      <div class="font-bold mt-3 mb-1">手持道具 <span class="font-normal text-sm text-slate-500">（揮拳時會跟著揮）</span></div>
+      <div id="swProp" class="flex gap-1.5 flex-wrap"></div>
+    </div>
+    <div class="p-4 pt-2 flex flex-col gap-2 border-t border-white/70">
+      <button id="rnd" type="button" class="w-full h-11 rounded-xl bg-lime-500 text-slate-900 text-base font-bold hover:bg-lime-400">🎲 隨機韭菜造型</button>
+      <button id="go" disabled class="w-full h-12 rounded-xl bg-red-600 text-white text-lg font-bold disabled:opacity-50">載入 3D 引擎中…</button>
+    </div>
   </div>
 </div>
 
@@ -135,11 +147,11 @@ const BOUNDS = { x0: -58, x1: 58, z0: -60, z1: 36 };   // 地圖邊界
 
 /** 模擬股民（同時出現在線上名單與 3D 場景） */
 const BOTS = [
-  { name: '套牢阿伯',   status: '睡公園中',     shirt: 0x6b8e23, hat: 'none',   spot: 'bench' },
-  { name: '台積電少年', status: '2330頂樓吹風', shirt: 0xd02030, hat: 'helmet', spot: 'roof' },
-  { name: '韭菜王',     status: '競技場揍外資', shirt: 0x3fbf3f, hat: 'leek',   spot: 'arena' },
-  { name: '當沖小妹',   status: '股市大道閒晃', shirt: 0xff77aa, hat: 'none',   spot: 'walk' },
-  { name: '存股阿姨',   status: '里民活動中心', shirt: 0x8a4fff, hat: 'none',   spot: 'hall' },
+  { name: '套牢阿伯',   status: '睡公園中',     shirt: 0x6b8e23, style: 'pajama', hat: 'cloud',  prop: 'paper',  title: '公園首席',   spot: 'bench' },
+  { name: '台積電少年', status: '2330頂樓吹風', shirt: 0xd02030, style: 'hoodie', print: '2330', hat: 'king', prop: 'phone', title: '信仰無價', spot: 'roof' },
+  { name: '韭菜王',     status: '競技場揍外資', shirt: 0x3fbf3f, style: 'vest',   hat: 'leek',   prop: 'leek',   title: '無情韭菜',   spot: 'arena' },
+  { name: '當沖小妹',   status: '股市大道閒晃', shirt: 0xff77aa, style: 'suit',   hat: 'none',   prop: 'phone',  title: '當沖賭徒',   spot: 'walk' },
+  { name: '存股阿姨',   status: '里民活動中心', shirt: 0x8a4fff, style: 'tee',    hat: 'none',   prop: 'noodle', title: '救護車 VIP', spot: 'hall' },
 ];
 const BOT_LINES = [
   '早知道不追高了', '長椅還有空位嗎？我帶好紙箱了', '有人要來競技場單挑主力嗎？',
@@ -147,11 +159,27 @@ const BOT_LINES = [
   '外資又在倒貨了', '報紙攤阿姨今天好忙', '台積電穩穩的，我心不穩', '主力出來面對！', '當沖一時爽…',
 ];
 
-const SHIRTS = [0xe53935, 0x1e88e5, 0xfdd835, 0x43a047, 0x8e24aa];
-const HATS = [['none', '無'], ['helmet', '黃色工地安全帽'], ['leek', '韭菜頭飾']];
+/* ---------- 換裝選項（數值與 id 要和 server.js 一致） ---------- */
+const SHIRTS = [0xe53935, 0x1e88e5, 0xfdd835, 0x43a047, 0x8e24aa, 0x222222, 0xf5f5f5];
+const SHIRT_NAMES = ['紅', '藍', '黃', '綠', '紫', '黑', '白'];
+const STYLES = [['tee', '素色 T 恤'], ['suit', '正式西裝'], ['vest', '工地反光背心'], ['pajama', '條紋睡衣'], ['hoodie', '印字帽 T']];
+const PRINTS = ['All-in', '套牢中', '2330'];
+const HATS = [['none', '無'], ['helmet', '黃色工地安全帽'], ['leek', '韭菜頭飾'], ['box', '紙箱頭套'], ['king', '墨鏡＋小皇冠'], ['cloud', '冒煙小烏雲']];
+const PROPS = [['none', '無'], ['paper', '捲起的報紙'], ['leek', '綠色韭菜一把'], ['box', '紙箱'], ['noodle', '泡麵碗'], ['phone', '看盤手機']];
+const TITLES = ['少年股神', '公園首席', '信仰無價', '當沖賭徒', '無情韭菜', '救護車 VIP'];
+const ids = l => l.map(x => x[0]);
+/** 把任何來源（localStorage、伺服器）的角色資料整理成合法值 */
+function normAvatar(a = {}) {
+  const ok = (list, v, d) => list.includes(v) ? v : d;
+  return {
+    name: String(a.name ?? '少年股神').trim().slice(0, 10) || '無名股民',
+    shirt: ok(SHIRTS, +a.shirt, SHIRTS[0]), style: ok(ids(STYLES), a.style, 'tee'), print: ok(PRINTS, a.print, PRINTS[0]),
+    hat: ok(ids(HATS), a.hat, 'none'), prop: ok(ids(PROPS), a.prop, 'none'), title: ok(TITLES, a.title, ''),
+  };
+}
 
 /** 玩家狀態（多人連線時，把 me 的 pos/yaw/anim 定時送給伺服器） */
-const st = { avatar: { name: '少年股神', shirt: SHIRTS[0], hat: 'helmet' }, papers: 0, entered: false };
+const st = { avatar: { name: '少年股神', shirt: SHIRTS[0], style: 'tee', print: 'All-in', hat: 'helmet', prop: 'none', title: '少年股神' }, papers: 0, entered: false };
 
 /* ===================================================================
  * 2. 多人連線狀態（Socket.io）
@@ -496,6 +524,7 @@ function smoke(x, y, z) {
 function makeChar(o) {
   const root = new THREE.Group(), pose = new THREE.Group(); root.add(pose); scene.add(root);
   const shirt = mat(o.shirt), pants = mat(0x2a3a6a), skin = mat(0xf3cba6), dark = mat(0x1d1d1d);
+  shirt.userData.shared = pants.userData.shared = true;      // 換裝時共用、不能被釋放
   const limb = (x, y, w, h, m, hand) => {
     const p = new THREE.Group(); p.position.set(x, y, 0); pose.add(p);
     box(w, h, w, m, 0, -h / 2, 0, p);
@@ -521,13 +550,98 @@ function makeChar(o) {
   // 睡地上時墊在身下的紙箱
   const cardboard = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.4, 0.05), mat(0xb98a52));
   cardboard.position.set(0, 1.0, -0.25); cardboard.visible = false; pose.add(cardboard);
-  const ch = { root, pose, legL, legR, armL, armR, hat, shirt, paper, cardboard, phase: 0, punchT: 0, label: null, bubble: null, bubbleT: 0 };
-  setHat(ch, o.hat); setName(ch, o.name, o.me);
+  const outfit = new THREE.Group(); pose.add(outfit);                    // 服裝配件（領帶、背心、帽 T 印字…）
+  const prop = new THREE.Group(); prop.position.set(0, -0.74, 0.02); armR.add(prop);   // 右手道具，跟著手臂揮
+  const ch = { root, pose, legL, legR, armL, armR, hat, outfit, prop, shirt, pants, paper, cardboard, topY: 2.75,
+               phase: 0, punchT: 0, label: null, bubble: null, bubbleT: 0, rain: null, cloud: null };
+  dressChar(ch, o, o.me);
   return ch;
 }
-/** 頭飾：none / helmet 黃色工地安全帽 / leek 韭菜頭飾 */
+/** 一次套用全部外觀：上衣款式、頭飾、手持道具、稱號＋暱稱 */
+function dressChar(ch, o, me) {
+  const a = normAvatar(o);
+  setOutfit(ch, a.shirt, a.style, a.print); setHat(ch, a.hat); setProp(ch, a.prop); setName(ch, a.name, me, a.title);
+}
+/** 清空群組並釋放幾何與貼圖（共用材質除外） */
+function clearGroup(g) {
+  g.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); const m = o.material; if (m.userData?.shared) return; m.map?.dispose(); m.dispose(); });
+  g.clear();
+}
+const stripeTex = c => canvasTex(64, 64, (x, w, h) => {
+  x.fillStyle = '#' + c.toString(16).padStart(6, '0'); x.fillRect(0, 0, w, h);
+  x.fillStyle = c === 0xf5f5f5 ? '#4a6fd8' : '#fafafa'; for (let i = 0; i < w; i += 16) x.fillRect(i, 0, 6, h);
+});
+/** 上衣：tee 素色 T 恤／suit 西裝領帶／vest 工地反光背心／pajama 條紋睡衣／hoodie 印字帽 T */
+function setOutfit(ch, color, style, print) {
+  clearGroup(ch.outfit);
+  for (const m of [ch.shirt, ch.pants]) { m.map?.dispose(); m.map = null; m.needsUpdate = true; }
+  ch.shirt.color.setHex(color); ch.pants.color.setHex(0x2a3a6a);
+  const g = ch.outfit;
+  if (style === 'suit') {
+    box(0.24, 0.52, 0.02, 0xffffff, 0, 1.35, 0.205, g);                                  // 白襯衫
+    const tie = color === 0xe53935 ? 0x1a237e : 0xc62828;
+    box(0.09, 0.4, 0.025, tie, 0, 1.31, 0.215, g); box(0.12, 0.08, 0.03, tie, 0, 1.56, 0.218, g);
+    [-1, 1].forEach(sx => { const l = box(0.08, 0.44, 0.03, new THREE.MeshLambertMaterial({ color: new THREE.Color(color).multiplyScalar(0.7) }), sx * 0.15, 1.4, 0.21, g); l.rotation.z = sx * 0.35; });
+    box(0.05, 0.05, 0.02, 0xd4af37, 0, 1.0, 0.21, g);                                  // 鈕扣
+    ch.pants.color.setHex(new THREE.Color(color).multiplyScalar(0.45).getHex());
+  }
+  if (style === 'vest') {
+    const vm = new THREE.MeshLambertMaterial({ color: 0xff7a00, emissive: 0x401800 });
+    box(0.76, 0.68, 0.44, vm, 0, 1.24, 0, g);
+    const sm = new THREE.MeshLambertMaterial({ color: 0xe8e8e8, emissive: 0x555555 });
+    box(0.77, 0.07, 0.45, sm, 0, 1.08, 0, g); box(0.77, 0.07, 0.45, sm, 0, 1.3, 0, g);
+    box(0.07, 0.68, 0.45, sm, -0.2, 1.24, 0, g); box(0.07, 0.68, 0.45, sm, 0.2, 1.24, 0, g);
+  }
+  if (style === 'pajama') {
+    const t = stripeTex(color); ch.shirt.map = t; ch.pants.map = t; ch.shirt.color.setHex(0xffffff); ch.pants.color.setHex(0xffffff);
+    for (let i = 0; i < 3; i++) box(0.05, 0.05, 0.02, 0xffffff, 0, 1.48 - i * 0.2, 0.21, g);
+    box(0.4, 0.06, 0.42, 0xffffff, 0, 1.6, 0, g);                                        // 領口
+  }
+  if (style === 'hoodie') {
+    const light = [0xfdd835, 0xf5f5f5].includes(color);
+    const t = canvasTex(256, 128, (x, w, h) => {
+      x.font = `900 ${print.length > 3 ? 54 : 78}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.lineWidth = 8; x.strokeStyle = light ? '#fff' : '#000'; x.strokeText(print, w / 2, h / 2 + 4);
+      x.fillStyle = light ? '#c62828' : '#fff'; x.fillText(print, w / 2, h / 2 + 4);
+    });
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.32), new THREE.MeshLambertMaterial({ map: t, transparent: true }));
+    pl.position.set(0, 1.26, 0.203); g.add(pl);
+    box(0.6, 0.34, 0.18, ch.shirt, 0, 1.68, -0.27, g);                                   // 帽兜
+    box(0.03, 0.22, 0.02, 0xffffff, -0.09, 1.48, 0.21, g); box(0.03, 0.22, 0.02, 0xffffff, 0.09, 1.48, 0.21, g);
+  }
+  ch.shirt.needsUpdate = ch.pants.needsUpdate = true;
+}
+/** 頭飾：none／helmet 工地安全帽／leek 韭菜頭飾／box 紙箱頭套／king 墨鏡＋小皇冠／cloud 冒煙小烏雲 */
 function setHat(ch, style) {
-  ch.hat.clear();
+  clearGroup(ch.hat); ch.rain = ch.cloud = null;
+  ch.topY = { leek: 3.0, king: 2.85, cloud: 3.3 }[style] ?? 2.75;
+  if (ch.label) ch.label.position.y = ch.topY;
+  if (style === 'box') {
+    const bm = mat(0xb98a52);
+    box(0.68, 0.66, 0.64, bm, 0, 1.92, 0, ch.hat);
+    box(0.13, 0.09, 0.02, 0x140c05, -0.13, 1.95, 0.325, ch.hat); box(0.13, 0.09, 0.02, 0x140c05, 0.13, 1.95, 0.325, ch.hat);
+    box(0.69, 0.09, 0.2, 0xd8c08e, 0, 2.26, 0, ch.hat);                                  // 膠帶
+    box(0.2, 0.04, 0.02, 0x6b4a26, 0, 1.75, 0.325, ch.hat);                              // 嘴
+  }
+  if (style === 'king') {
+    box(0.2, 0.11, 0.03, 0x111111, -0.12, 1.93, 0.26, ch.hat); box(0.2, 0.11, 0.03, 0x111111, 0.12, 1.93, 0.26, ch.hat);
+    box(0.56, 0.03, 0.03, 0x111111, 0, 1.96, 0.26, ch.hat);
+    const gold = new THREE.MeshLambertMaterial({ color: 0xffc400, emissive: 0x3a2a00, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.12, 10, 1, true), gold); ring.position.y = 2.3; ch.hat.add(ring);
+    for (let i = 0; i < 5; i++) {
+      const a = i / 5 * Math.PI * 2, c = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 4), gold);
+      c.position.set(Math.sin(a) * 0.19, 2.43, Math.cos(a) * 0.19); ch.hat.add(c);
+    }
+    box(0.06, 0.06, 0.03, 0xe53935, 0, 2.3, 0.205, ch.hat);
+  }
+  if (style === 'cloud') {
+    const cl = new THREE.Group(); cl.position.y = 2.78; ch.hat.add(cl); ch.cloud = cl;
+    const cm = mat(0x50555c);
+    [[0, 0, 0, 0.22], [-0.22, -0.03, 0, 0.17], [0.22, -0.02, 0.02, 0.18], [0.08, 0.12, -0.04, 0.16], [-0.1, 0.08, 0.06, 0.14]].forEach(([x, y, z, r]) => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), cm); m.position.set(x, y, z); m.castShadow = true; cl.add(m);
+    });
+    ch.rain = [-0.18, 0, 0.18].map((x, i) => { const d = box(0.025, 0.12, 0.025, 0x6fa8ff, x, -0.2 - i * 0.12, 0, cl); return d; });
+  }
   if (style === 'helmet') {
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.35, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xffcc00));
     m.position.y = 2.12; m.castShadow = true; ch.hat.add(m); box(0.76, 0.04, 0.76, 0xffcc00, 0, 2.13, 0.05, ch.hat);
@@ -541,14 +655,66 @@ function setHat(ch, style) {
     });
   }
 }
-function setName(ch, name, me) {
+/** 右手道具：paper 捲報紙／leek 韭菜一把／box 紙箱／noodle 泡麵碗／phone 看盤手機 */
+function setProp(ch, kind) {
+  const g = ch.prop; clearGroup(g);
+  if (kind === 'paper') {
+    const t = canvasTex(128, 64, (x, w, h) => { x.fillStyle = '#f3f1e8'; x.fillRect(0, 0, w, h); x.fillStyle = '#777'; for (let i = 4; i < h; i += 8) x.fillRect(0, i, w, 3); x.fillStyle = '#111'; x.fillRect(0, 0, w, 6); });
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.78, 10), new THREE.MeshLambertMaterial({ map: t }));
+    m.rotation.x = Math.PI / 2; m.position.z = 0.22; m.castShadow = true; g.add(m);
+  }
+  if (kind === 'leek') {
+    box(0.16, 0.14, 0.22, 0xf4f4e8, 0, 0, 0.08, g);
+    [[-0.05, 0.04, 0.12], [0.05, 0.06, -0.1], [0, -0.05, 0.02], [-0.06, -0.03, -0.14], [0.06, 0.0, 0.18]].forEach(([x, y, r]) => {
+      const l = box(0.045, 0.045, 0.62, 0x2fb84a, x, y, 0.5, g); l.rotation.y = r * 0.6; l.rotation.x = -r * 0.5;
+    });
+  }
+  if (kind === 'box') {
+    box(0.42, 0.34, 0.36, 0xb98a52, 0, -0.1, 0.16, g); box(0.43, 0.05, 0.08, 0xd8c08e, 0, 0.075, 0.16, g);
+  }
+  if (kind === 'noodle') {
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.13, 0.2, 14), mat(0xffffff)); bowl.position.set(0, 0.02, 0.2); bowl.castShadow = true; g.add(bowl);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.192, 0.175, 0.06, 14), mat(0xd32f2f)); band.position.set(0, 0.07, 0.2); g.add(band);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.02, 14), mat(0xf2c14e)); top.position.set(0, 0.11, 0.2); g.add(top);
+    [-0.03, 0.03].forEach(x => { const c = box(0.02, 0.02, 0.42, 0x9c6b3a, x, 0.2, 0.18, g); c.rotation.x = -0.6; });
+  }
+  if (kind === 'phone') {
+    const ph = new THREE.Group(); ph.position.set(0, 0.02, 0.14); ph.rotation.x = -1; g.add(ph);
+    box(0.2, 0.36, 0.03, 0x111111, 0, 0, 0, ph);
+    const t = canvasTex(80, 144, (x, w, h) => {
+      x.fillStyle = '#05070c'; x.fillRect(0, 0, w, h);
+      let y = 90; for (let i = 0; i < 8; i++) { const ny = y + rnd(-22, 18), up = ny < y; x.fillStyle = up ? '#ff3b3b' : '#22d36b'; x.fillRect(6 + i * 9, Math.min(y, ny), 6, Math.abs(ny - y) + 3); y = ny; }
+      x.fillStyle = '#ffd84a'; x.font = `bold 16px ${FONT}`; x.fillText('2330', 8, 20);
+    });
+    const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.32), new THREE.MeshBasicMaterial({ map: t })); sc.position.z = 0.017; ph.add(sc);
+  }
+}
+/** 頭頂名牌：〔稱號〕徽章＋暱稱 */
+function nameSprite(name, title, me) {
+  const size = 36, ts = 26, c = document.createElement('canvas'), x = c.getContext('2d');
+  x.font = `bold ${ts}px ${FONT}`; const tw = title ? Math.ceil(x.measureText(title).width) + 20 : 0;
+  x.font = `bold ${size}px ${FONT}`; const nw = Math.ceil(x.measureText(name).width);
+  const pad = 14, gap = title ? 10 : 0, w = pad * 2 + tw + gap + nw, h = size + 22;
+  c.width = w; c.height = h;
+  x.fillStyle = 'rgba(0,0,0,.6)'; x.beginPath(); x.roundRect(0, 0, w, h, 12); x.fill();
+  x.textBaseline = 'middle';
+  if (title) {
+    x.fillStyle = '#ff9800'; x.beginPath(); x.roundRect(pad - 6, 9, tw, h - 18, 8); x.fill();
+    x.font = `bold ${ts}px ${FONT}`; x.fillStyle = '#1a1000'; x.textAlign = 'center'; x.fillText(title, pad - 6 + tw / 2, h / 2 + 2);
+  }
+  x.font = `bold ${size}px ${FONT}`; x.fillStyle = me ? '#7dff7d' : '#ffff66'; x.textAlign = 'left'; x.fillText(name, pad + tw + gap - 6, h / 2 + 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  s.scale.set(w * 0.012, h * 0.012, 1); s.renderOrder = 10; return s;
+}
+function setName(ch, name, me, title) {
   dispose(ch.label);
-  ch.label = textSprite(name, { fg: me ? '#7dff7d' : '#ffff66', size: 36 }); ch.label.position.y = 2.75; ch.root.add(ch.label);
+  ch.label = nameSprite(name, title, me); ch.label.position.y = ch.topY; ch.root.add(ch.label);
 }
 /** 頭上冒對話氣泡（預設 4 秒） */
 function say(ch, text, sec = 4) {
   dispose(ch.bubble);
-  ch.bubble = bubbleSprite(text); ch.bubble.position.y = 3.1; ch.root.add(ch.bubble); ch.bubbleT = sec;
+  ch.bubble = bubbleSprite(text); ch.bubble.position.y = ch.topY + 0.4; ch.root.add(ch.bubble); ch.bubbleT = sec;
 }
 function animChar(ch, dt, moving) {
   if (moving) ch.phase += dt * 9; else ch.phase *= 0.85;
@@ -560,6 +726,10 @@ function animChar(ch, dt, moving) {
     ch.armL.rotation.x = -1.65 * Math.max(0, Math.sin(k * Math.PI * 2));
     ch.armR.rotation.x = -1.65 * Math.max(0, -Math.sin(k * Math.PI * 2));
   } else { ch.armL.rotation.x = -a * 0.8; ch.armR.rotation.x = a * 0.8; }
+  if (ch.cloud) {                  // 小烏雲上下飄、雨滴一直落
+    ch.cloudT = (ch.cloudT ?? Math.random() * 6) + dt; ch.cloud.position.y = 2.78 + Math.sin(ch.cloudT * 2) * 0.05;
+    for (const d of ch.rain) { d.position.y -= dt * 1.6; if (d.position.y < -0.55) d.position.y = -0.18; }
+  }
   if (ch.bubble) { ch.bubbleT -= dt; if (ch.bubbleT <= 0) { dispose(ch.bubble); ch.bubble = null; } }
 }
 /** 躺下：kind = 'bench' 長椅（b 為長椅）／'ground' 地上（用角色目前位置與朝向，墊紙箱）／null 起身 */
@@ -603,7 +773,7 @@ const zzz = textSprite('Zzz...', { fg: '#3a5bd9', bg: 'rgba(255,255,255,.85)', s
 const bots = [];
 function spawnBots() {
   for (const d of BOTS) {
-    const b = { ...d, ch: makeChar({ name: d.name, shirt: d.shirt, hat: d.hat }), pos: new THREE.Vector3(), yaw: 0, target: null, wait: 0, atk: rnd(1, 3) };
+    const b = { ...d, ch: makeChar(d), pos: new THREE.Vector3(), yaw: 0, target: null, wait: 0, atk: rnd(1, 3) };
     if (d.spot === 'bench') { const bb = BENCHES[3]; bb.occ = d.name; lieDown(b.ch, 'bench', bb); b.pos.set(bb.x, 0, bb.z); b.bench = bb; const z = textSprite('Zzz...', { fg: '#3a5bd9', bg: 'rgba(255,255,255,.85)', size: 48, scale: 0.014 }); z.position.set(bb.x, 2.2, bb.z); scene.add(z); }
     if (d.spot === 'roof') { const s = STOCKS_DATA[0]; b.pos.set(s.x + 2.5, s.top, s.z + 2.5); b.yaw = Math.PI / 2; }
     if (d.spot === 'arena') { b.pos.set(ARENA.x - 2.5, ARENA_Y, ARENA.z + 0.9); b.yaw = Math.PI; }
@@ -652,25 +822,27 @@ function addLine(html) {
 }
 const hhmm = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const sys = t => addLine(`<span class="text-[#ff7777]">[${hhmm()}] ${esc(t)}</span>`);
-function chatFrom(name, text, mine) {
-  addLine(`<span class="${mine ? 'text-[#ff8cff]' : 'text-[#55ff55]'}">${esc(name)}</span>：${esc(text)}`);
+const titleTag = t => t ? `<span class="text-[#ffb04c]">〔${esc(t)}〕</span>` : '';
+const botTitle = name => BOTS.find(b => b.name === name)?.title ?? '';
+function chatFrom(name, text, mine, title) {
+  addLine(`${titleTag(title)}<span class="${mine ? 'text-[#ff8cff]' : 'text-[#55ff55]'}">${esc(name)}</span>：${esc(text)}`);
 }
 function renderUsers() {
-  const others = [...remotes.values()].map(r => ({ name: r.name, status: statusOf(r.pos, r.bench !== -1), real: 1 }));
-  const list = [{ name: st.avatar.name, status: myStatus(), me: 1 }, ...others, ...bots];
+  const others = [...remotes.values()].map(r => ({ name: r.name, title: r.title, status: statusOf(r.pos, r.bench !== -1), real: 1 }));
+  const list = [{ name: st.avatar.name, title: st.avatar.title, status: myStatus(), me: 1 }, ...others, ...bots];
   $('ucount').textContent = `(${list.length})`;
-  $('users').innerHTML = list.map(u => `<li class="truncate"><span class="${u.real ? 'text-[#7ff]' : 'text-[#55ff55]'}">${u.me ? '★' : u.real ? '◆' : '·'}${esc(u.name)}</span><br><span class="text-[#9fa8ff]">[${esc(u.status)}]</span></li>`).join('');
+  $('users').innerHTML = list.map(u => `<li class="truncate"><span class="${u.real ? 'text-[#7ff]' : 'text-[#55ff55]'}">${u.me ? '★' : u.real ? '◆' : '·'}${esc(u.name)}</span>${u.title ? `<br>${titleTag(u.title)}` : ''}<br><span class="text-[#9fa8ff]">[${esc(u.status)}]</span></li>`).join('');
 }
 /** 單機模式才由前端讓模擬股民講話；連線時改由伺服器統一發送 */
 function botTalk() {
-  if (!NET.online) { const b = pick(bots), line = pick(BOT_LINES); chatFrom(b.name, line); say(b.ch, line); }
+  if (!NET.online) { const b = pick(bots), line = pick(BOT_LINES); chatFrom(b.name, line, false, b.title); say(b.ch, line); }
   setTimeout(botTalk, rnd(6000, 10000));
 }
 $('chatF').addEventListener('submit', e => {
   e.preventDefault();
   const t = $('msg').value.trim(); if (!t) return;
   // 連線時送給伺服器，等伺服器廣播回來再顯示（大家看到的順序一致）
-  if (!NET.send('chat', { text: t })) { chatFrom(st.avatar.name, t, true); say(me, t, 4); sfx.msg(); }
+  if (!NET.send('chat', { text: t })) { chatFrom(st.avatar.name, t, true, st.avatar.title); say(me, t, 4); sfx.msg(); }
   $('msg').value = '';
 });
 $('msg').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') $('msg').blur(); });
@@ -789,17 +961,33 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam
 /* ===================================================================
  * 17. 建立角色視窗
  * =================================================================== */
-$('swShirt').innerHTML = SHIRTS.map(c => { const h = '#' + c.toString(16).padStart(6, '0'); return `<button type="button" data-v="${c}" aria-label="上衣 ${h}" class="w-11 h-11 rounded-lg border-4 border-transparent" style="background:${h}"></button>`; }).join('');
-$('swHat').innerHTML = HATS.map(([v, l]) => `<button type="button" data-v="${v}" class="px-3 h-11 rounded-lg border-2 border-slate-300 bg-white font-bold">${l}</button>`).join('');
-$('swShirt').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { st.avatar.shirt = +b.dataset.v; applyAvatar(); } });
-$('swHat').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { st.avatar.hat = b.dataset.v; applyAvatar(); } });
+const chip = (v, label, extra = '') => `<button type="button" data-v="${v}" ${extra} class="px-2.5 h-9 rounded-lg border-2 border-slate-300 bg-white/90 text-sm font-bold">${label}</button>`;
+$('swTitle').innerHTML = TITLES.map(t => chip(t, t)).join('');
+$('swShirt').innerHTML = SHIRTS.map((c, i) => { const h = '#' + c.toString(16).padStart(6, '0'); return `<button type="button" data-v="${c}" aria-label="上衣 ${SHIRT_NAMES[i]}" title="${SHIRT_NAMES[i]}" class="w-9 h-9 rounded-lg border-4 border-white/80 shadow" style="background:${h}"></button>`; }).join('');
+$('swStyle').innerHTML = STYLES.map(([v, l]) => chip(v, l)).join('');
+$('swPrint').innerHTML = PRINTS.map(t => chip(t, t)).join('');
+$('swHat').innerHTML = HATS.map(([v, l]) => chip(v, l)).join('');
+$('swProp').innerHTML = PROPS.map(([v, l]) => chip(v, l)).join('');
+const PICKERS = { swTitle: 'title', swShirt: 'shirt', swStyle: 'style', swPrint: 'print', swHat: 'hat', swProp: 'prop' };
+for (const [id, key] of Object.entries(PICKERS)) $(id).addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  st.avatar[key] = key === 'shirt' ? +b.dataset.v : b.dataset.v; applyAvatar();
+});
 $('nick').addEventListener('input', () => { st.avatar.name = $('nick').value.trim().slice(0, 10) || '無名股民'; applyAvatar(); });
+$('rnd').addEventListener('click', () => {
+  Object.assign(st.avatar, { shirt: pick(SHIRTS), style: pick(ids(STYLES)), print: pick(PRINTS), hat: pick(ids(HATS)), prop: pick(ids(PROPS).slice(1)), title: pick(TITLES) });
+  applyAvatar(); sfx.paper?.(); toast(`🎲 今日造型：${st.avatar.title}風`);
+});
 function applyAvatar() {
   const a = st.avatar;
-  $('swShirt').querySelectorAll('button').forEach(b => b.style.borderColor = b.dataset.v == a.shirt ? '#0f172a' : 'transparent');
-  $('swHat').querySelectorAll('button').forEach(b => { const on = b.dataset.v === a.hat; b.style.background = on ? '#fde047' : '#fff'; b.style.borderColor = on ? '#0f172a' : '#cbd5e1'; });
+  for (const [id, key] of Object.entries(PICKERS)) $(id).querySelectorAll('button').forEach(b => {
+    const on = b.dataset.v == a[key]; b.setAttribute('aria-pressed', on);
+    if (key === 'shirt') { b.style.borderColor = on ? '#0f172a' : 'rgba(255,255,255,.8)'; return; }
+    b.style.background = on ? '#fde047' : ''; b.style.borderColor = on ? '#0f172a' : '';
+  });
+  $('printRow').classList.toggle('hidden', a.style !== 'hoodie');
   if (!me) return;
-  me.shirt.color.setHex(a.shirt); setHat(me, a.hat); setName(me, a.name, true);
+  dressChar(me, a, true);
   updateStatusBar();
   try { localStorage.setItem('stockpark.avatar', JSON.stringify(a)); } catch (e) {}
 }
@@ -840,7 +1028,9 @@ function loop() {
     let vx = fx * mz + rx * mx, vz = fz * mz + rz * mx; const n = Math.hypot(vx, vz); vx /= n; vz /= n;
     pos.x += vx * sp * dt; pos.z += vz * sp * dt; yaw = Math.atan2(vx, vz);
   }
-  if (mode === 'walk') {
+  if (!st.entered) {                 // 建立角色中：原地慢慢自轉給你看
+    me.root.position.copy(pos); me.root.rotation.y += dt * 0.6;
+  } else if (mode === 'walk') {
     pushOut(pos); pos.y = inArena(pos) ? ARENA_Y : 0;
     me.root.position.copy(pos); me.root.rotation.y = yaw;
   } else {
@@ -880,9 +1070,16 @@ function loop() {
   for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; f.t += dt; f.up(dt); if (f.t >= f.life) { scene.remove(f.o); f.o.material.dispose(); fx.splice(i, 1); } }
 
   // --- 第三人稱鏡頭（斜後方跟隨） ---
+  if (!st.entered) {                 // 預覽鏡頭：正面近拍，角色偏右（手機偏上），讓開左邊面板
+    const W = innerWidth, H = innerHeight;
+    camera.position.set(pos.x, 2.4, pos.z + 6.6); camera.lookAt(pos.x, 1.55, pos.z);
+    if (W >= 768) camera.setViewOffset(W, H, -W * 0.2, 0, W, H); else camera.setViewOffset(W, H, 0, H * 0.25, W, H);
+  } else {
+  if (camera.view?.enabled) camera.clearViewOffset();
   camTarget.set(pos.x, pos.y + 1.6, pos.z);
   camPos.set(camTarget.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, camTarget.y + Math.sin(cam.pitch) * cam.dist, camTarget.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist);
   camera.position.lerp(camPos, Math.min(1, dt * 8)); camera.lookAt(camTarget);
+  }
 
   // --- UI 更新 ---
   uiT -= dt;
@@ -948,9 +1145,9 @@ function tryJoin() {
 }
 function addRemote(p) {
   if (!p || p.id === NET.id || remotes.has(p.id)) return;
-  const ch = makeChar({ name: p.name, shirt: p.shirt, hat: p.hat });
+  const ch = makeChar(p);
   const v = new THREE.Vector3(p.x, p.y, p.z);
-  remotes.set(p.id, { name: p.name, ch, pos: v.clone(), tgt: v, yaw: p.yaw, bench: -1 });
+  remotes.set(p.id, { name: p.name, title: p.title ?? '', ch, pos: v.clone(), tgt: v, yaw: p.yaw, bench: -1 });
   ch.root.position.copy(v);
 }
 function removeRemote(id) {
@@ -977,7 +1174,7 @@ function onChat(m, quiet) {
   if (!m) return;
   if (m.sys) { sys(m.text); return; }
   const mine = m.id && m.id === NET.id;
-  chatFrom(m.name, m.text, mine);
+  chatFrom(m.name, m.text, mine, m.title ?? (m.bot ? botTitle(m.name) : ''));
   const ch = mine ? me : m.id ? remotes.get(m.id)?.ch : bots.find(b => b.name === m.name)?.ch;
   if (ch && !quiet) say(ch, m.text, 4);
   if (!quiet) sfx.msg();
@@ -1014,8 +1211,8 @@ function applyMarket(m) {
  * 19. 啟動（重新發佈時保留角色設定）
  * =================================================================== */
 function start(data) {
-  try { const a = JSON.parse(localStorage.getItem('stockpark.avatar') || 'null'); if (a && SHIRTS.includes(a.shirt)) Object.assign(st.avatar, a); } catch (e) {}
-  if (data?.avatar) Object.assign(st.avatar, data.avatar);
+  try { const a = JSON.parse(localStorage.getItem('stockpark.avatar') || 'null'); if (a) Object.assign(st.avatar, normAvatar({ ...st.avatar, ...a })); } catch (e) {}
+  if (data?.avatar) Object.assign(st.avatar, normAvatar({ ...st.avatar, ...data.avatar }));
   if (typeof data?.papers === 'number') st.papers = data.papers;
   $('nick').value = st.avatar.name;
   me = makeChar({ ...st.avatar, me: true });

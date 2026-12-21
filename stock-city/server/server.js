@@ -25,8 +25,14 @@ const BOUNDS = { x0: -58, x1: 58, z0: -60, z1: 36 };
 const ARENA = { x: 34, z: -20, h: 7 };
 const BENCH_COUNT = 8;                     // 與前端 BENCHES 數量一致
 const BOT_BENCH = 3;                         // 這張長椅固定給「套牢阿伯」睡
-const SHIRTS = [0xe53935, 0x1e88e5, 0xfdd835, 0x43a047, 0x8e24aa];
-const HATS = ['none', 'helmet', 'leek'];
+// 換裝選項（要和前端 park-online.html 一致）
+const SHIRTS = [0xe53935, 0x1e88e5, 0xfdd835, 0x43a047, 0x8e24aa, 0x222222, 0xf5f5f5];
+const STYLES = ['tee', 'suit', 'vest', 'pajama', 'hoodie'];
+const PRINTS = ['All-in', '套牢中', '2330'];
+const HATS = ['none', 'helmet', 'leek', 'box', 'king', 'cloud'];
+const PROPS = ['none', 'paper', 'leek', 'box', 'noodle', 'phone'];
+const TITLES = ['少年股神', '公園首席', '信仰無價', '當沖賭徒', '無情韭菜', '救護車 VIP'];
+const oneOf = (list, v, d) => (list.includes(v) ? v : d);
 const BOT_NAMES = ['套牢阿伯', '台積電少年', '韭菜王', '當沖小妹', '存股阿姨'];
 const BOT_LINES = [
   '早知道不追高了', '長椅還有空位嗎？我帶好紙箱了', '有人要來競技場單挑主力嗎？',
@@ -64,7 +70,7 @@ const pctTxt = v => (v > 0 ? '▲' : v < 0 ? '▼' : '') + Math.abs(v).toFixed(2
 const players = new Map();                                // id → 玩家
 const benchOwner = Array(BENCH_COUNT).fill(null);         // 每張長椅的佔用者 id
 benchOwner[BOT_BENCH] = 'bot';
-const pub = p => ({ id: p.id, name: p.name, shirt: p.shirt, hat: p.hat, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+const pub = p => ({ id: p.id, name: p.name, shirt: p.shirt, style: p.style, print: p.print, hat: p.hat, prop: p.prop, title: p.title, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
 const benchNames = () => benchOwner.map(o => (o === 'bot' ? '套牢阿伯' : o ? players.get(o)?.name ?? null : null));
 function freeBench(p) {
   if (p.bench >= 0 && benchOwner[p.bench] === p.id) benchOwner[p.bench] = null;
@@ -90,7 +96,11 @@ io.on('connection', sock => {
       id: sock.id,
       name: clean(d?.name, 10) || '無名股民',
       shirt: SHIRTS.includes(+d?.shirt) ? +d.shirt : SHIRTS[0],
-      hat: HATS.includes(d?.hat) ? d.hat : 'none',
+      style: oneOf(STYLES, d?.style, 'tee'),
+      print: oneOf(PRINTS, d?.print, PRINTS[0]),
+      hat: oneOf(HATS, d?.hat, 'none'),
+      prop: oneOf(PROPS, d?.prop, 'none'),
+      title: oneOf(TITLES, d?.title, ''),
       x: 0, y: 0, z: 12, yaw: Math.PI, bench: -1,
     };
     players.set(sock.id, p);
@@ -112,7 +122,7 @@ io.on('connection', sock => {
     if (!p) return;
     const now = Date.now(); if (now - lastChat < 600) return; lastChat = now;
     const text = clean(d?.text, 50); if (!text) return;
-    pushChat({ id: p.id, name: p.name, text });
+    pushChat({ id: p.id, name: p.name, title: p.title, text });
     // 提到股票就有人回報價
     const code = CODES.find(c => text.includes(c) || text.includes(NAMES[c]));
     const q = code && market.list.find(x => x.code === code);
