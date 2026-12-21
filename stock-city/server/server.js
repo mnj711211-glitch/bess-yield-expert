@@ -27,10 +27,10 @@ const BENCH_COUNT = 8;                     // 與前端 BENCHES 數量一致
 const BOT_BENCH = 3;                         // 這張長椅固定給「套牢阿伯」睡
 // 換裝選項（要和前端 park-online.html 一致）
 const SHIRTS = [0xe53935, 0x1e88e5, 0xfdd835, 0x43a047, 0x8e24aa, 0x222222, 0xf5f5f5];
-const STYLES = ['tee', 'suit', 'vest', 'pajama', 'hoodie'];
+const STYLES = ['tee', 'suit', 'vest', 'pajama', 'hoodie', 'gold'];
 const PRINTS = ['All-in', '套牢中', '2330'];
-const HATS = ['none', 'helmet', 'leek', 'box', 'king', 'cloud'];
-const PROPS = ['none', 'paper', 'leek', 'box', 'noodle', 'phone'];
+const HATS = ['none', 'helmet', 'leek', 'box', 'king', 'cloud', 'shades'];
+const PROPS = ['none', 'paper', 'leek', 'box', 'noodle', 'phone', 'cash'];
 const TITLES = ['少年股神', '公園首席', '信仰無價', '當沖賭徒', '無情韭菜', '救護車 VIP'];
 const oneOf = (list, v, d) => (list.includes(v) ? v : d);
 // 擂台武器：攻擊距離、打到玩家的傷害字（要和前端 WEAPONS 一致）
@@ -72,7 +72,7 @@ const pctTxt = v => (v > 0 ? '▲' : v < 0 ? '▼' : '') + Math.abs(v).toFixed(2
 const players = new Map();                                // id → 玩家
 const benchOwner = Array(BENCH_COUNT).fill(null);         // 每張長椅的佔用者 id
 benchOwner[BOT_BENCH] = 'bot';
-const pub = p => ({ id: p.id, name: p.name, shirt: p.shirt, style: p.style, print: p.print, hat: p.hat, prop: p.prop, title: p.title, weapon: p.weapon, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+const pub = p => ({ id: p.id, name: p.name, shirt: p.shirt, style: p.style, print: p.print, hat: p.hat, prop: p.prop, title: p.title, weapon: p.weapon, car: p.car, rich: p.rich, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
 const benchNames = () => benchOwner.map(o => (o === 'bot' ? '套牢阿伯' : o ? players.get(o)?.name ?? null : null));
 function freeBench(p) {
   if (p.bench >= 0 && benchOwner[p.bench] === p.id) benchOwner[p.bench] = null;
@@ -89,7 +89,7 @@ function pushChat(m) {
 const sysMsg = text => pushChat({ sys: true, text });
 
 io.on('connection', sock => {
-  let p = null, lastChat = 0, lastPunch = 0;
+  let p = null, lastChat = 0, lastPunch = 0, lastFlex = 0;
 
   sock.on('join', (d, ack) => {
     if (typeof ack !== 'function' || p) return;
@@ -103,7 +103,7 @@ io.on('connection', sock => {
       hat: oneOf(HATS, d?.hat, 'none'),
       prop: oneOf(PROPS, d?.prop, 'none'),
       title: oneOf(TITLES, d?.title, ''),
-      x: 0, y: 0, z: 12, yaw: Math.PI, bench: -1, weapon: null,
+      x: 0, y: 0, z: 12, yaw: Math.PI, bench: -1, weapon: null, car: false, rich: false,
     };
     players.set(sock.id, p);
     ack({ ok: true, id: sock.id, players: [...players.values()].map(pub), benches: benchNames(), stocks: market, history });
@@ -148,6 +148,29 @@ io.on('connection', sock => {
     if (!p) return;
     if (d?.on) { const had = p.bench >= 0; freeBench(p); p.bench = -2; if (had) io.emit('benches', benchNames()); }
     else if (p.bench === -2) p.bench = -1;
+  });
+
+  // 超跑／暴發戶狀態：廣播給其他人看（擂台裡不能開車）
+  sock.on('flags', d => {
+    if (!p) return;
+    p.car = !!d?.car && !inArena(p); p.rich = !!d?.rich;
+    sock.broadcast.emit('flags', { id: p.id, car: p.car, rich: p.rich });
+  });
+
+  // 炫富：撒錢、請吃雞排（有冷卻，避免洗版）
+  sock.on('flex', d => {
+    if (!p) return;
+    const now = Date.now(); if (now - lastFlex < 3500) return; lastFlex = now;
+    if (d?.kind === 'money') {
+      sock.broadcast.emit('flex', { id: p.id, kind: 'money' });
+      sysMsg(`[炫富] ${p.name} 財富自由，正在${clean(d.area, 8) || '股市大道'}瘋狂撒錢！`);
+    }
+    if (d?.kind === 'chicken') {
+      sock.broadcast.emit('flex', { id: p.id, kind: 'chicken' });
+      sysMsg(`[請客] ${p.name} 在財富自由雞排攤請大家吃雞排＋珍奶！`);
+      const thanks = ['謝謝乾爹！', '乾爹發大財！', '謝謝乾爹！珍奶半糖少冰', '乾爹我可以加一份嗎', '謝謝乾爹！明天繼續漲停'];
+      BOT_NAMES.slice(0, 4).forEach((name, i) => setTimeout(() => pushChat({ bot: true, name, text: pick(thanks) }), 500 + i * 450));
+    }
   });
 
   // 換武器：只能在擂台裡拿，廣播給大家看
