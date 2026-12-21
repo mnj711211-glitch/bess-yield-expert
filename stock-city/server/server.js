@@ -33,6 +33,8 @@ const HATS = ['none', 'helmet', 'leek', 'box', 'king', 'cloud'];
 const PROPS = ['none', 'paper', 'leek', 'box', 'noodle', 'phone'];
 const TITLES = ['少年股神', '公園首席', '信仰無價', '當沖賭徒', '無情韭菜', '救護車 VIP'];
 const oneOf = (list, v, d) => (list.includes(v) ? v : d);
+// 擂台武器：攻擊距離、打到玩家的傷害字（要和前端 WEAPONS 一致）
+const WEAPONS = { chair: [2.7, '-1888'], saw: [2.6, '-299'], hammer: [2.8, '-3000'], bottle: [2.3, '-1200'], stool: [2.4, '-9999'] };
 const BOT_NAMES = ['套牢阿伯', '台積電少年', '韭菜王', '當沖小妹', '存股阿姨'];
 const BOT_LINES = [
   '早知道不追高了', '長椅還有空位嗎？我帶好紙箱了', '有人要來競技場單挑主力嗎？',
@@ -70,7 +72,7 @@ const pctTxt = v => (v > 0 ? '▲' : v < 0 ? '▼' : '') + Math.abs(v).toFixed(2
 const players = new Map();                                // id → 玩家
 const benchOwner = Array(BENCH_COUNT).fill(null);         // 每張長椅的佔用者 id
 benchOwner[BOT_BENCH] = 'bot';
-const pub = p => ({ id: p.id, name: p.name, shirt: p.shirt, style: p.style, print: p.print, hat: p.hat, prop: p.prop, title: p.title, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+const pub = p => ({ id: p.id, name: p.name, shirt: p.shirt, style: p.style, print: p.print, hat: p.hat, prop: p.prop, title: p.title, weapon: p.weapon, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
 const benchNames = () => benchOwner.map(o => (o === 'bot' ? '套牢阿伯' : o ? players.get(o)?.name ?? null : null));
 function freeBench(p) {
   if (p.bench >= 0 && benchOwner[p.bench] === p.id) benchOwner[p.bench] = null;
@@ -101,7 +103,7 @@ io.on('connection', sock => {
       hat: oneOf(HATS, d?.hat, 'none'),
       prop: oneOf(PROPS, d?.prop, 'none'),
       title: oneOf(TITLES, d?.title, ''),
-      x: 0, y: 0, z: 12, yaw: Math.PI, bench: -1,
+      x: 0, y: 0, z: 12, yaw: Math.PI, bench: -1, weapon: null,
     };
     players.set(sock.id, p);
     ack({ ok: true, id: sock.id, players: [...players.values()].map(pub), benches: benchNames(), stocks: market, history });
@@ -148,18 +150,28 @@ io.on('connection', sock => {
     else if (p.bench === -2) p.bench = -1;
   });
 
-  // 出拳：廣播動作；在競技場裡打到別人就送 hit（睡覺中的不能打也不會被打）
+  // 換武器：只能在擂台裡拿，廣播給大家看
+  sock.on('weapon', d => {
+    if (!p) return;
+    const w = WEAPONS[d?.w] && inArena(p) ? d.w : null;
+    if (w === p.weapon) return;
+    p.weapon = w; sock.broadcast.emit('weapon', { id: p.id, w });
+  });
+
+  // 出拳／武器攻擊：廣播動作；在競技場裡打到別人就送 hit（睡覺中的不能打也不會被打）
   sock.on('punch', () => {
     if (!p || p.bench !== -1) return;
-    const now = Date.now(); if (now - lastPunch < 350) return; lastPunch = now;
+    const now = Date.now(); if (now - lastPunch < 220) return; lastPunch = now;
+    if (p.weapon && !inArena(p)) { p.weapon = null; io.emit('weapon', { id: p.id, w: null }); }
     io.emit('punch', { id: p.id });
+    const [range, dmg] = WEAPONS[p.weapon] ?? [2.2, '-999'];
     if (!inArena(p)) return;
     const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
     for (const q of players.values()) {
       if (q === p || q.bench !== -1 || !inArena(q)) continue;
       const dx = q.x - p.x, dz = q.z - p.z, dist = Math.hypot(dx, dz);
-      if (dist > 0.01 && dist < 2.2 && (dx * fx + dz * fz) / dist > 0.25)
-        io.emit('hit', { from: p.id, to: q.id, dx: r2(dx / dist), dz: r2(dz / dist) });
+      if (dist > 0.01 && dist < range && (dx * fx + dz * fz) / dist > 0.25)
+        io.emit('hit', { from: p.id, to: q.id, dx: r2(dx / dist), dz: r2(dz / dist), w: p.weapon, dmg });
     }
   });
 
