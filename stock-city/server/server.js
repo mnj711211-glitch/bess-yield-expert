@@ -80,13 +80,15 @@ function freeBench(p) {
 }
 
 /* ---------- 里民活動中心聊天 ---------- */
+// 歷史只留真人發言與重要系統訊息（機器人閒聊、進出通知不佔位），後來進來的人看得到
 const history = [];
-function pushChat(m) {
+let lastHuman = 0;                           // 最後一次真人發言時間：之後 2 分鐘機器人不閒聊
+function pushChat(m, keep = !m.bot) {
   m.t = Date.now();
-  history.push(m); if (history.length > 30) history.shift();
+  if (keep) { history.push(m); if (history.length > 50) history.shift(); }
   io.emit('chat', m);
 }
-const sysMsg = text => pushChat({ sys: true, text });
+const sysMsg = (text, keep = true) => pushChat({ sys: true, text }, keep);
 
 io.on('connection', sock => {
   let p = null, lastChat = 0, lastPunch = 0, lastFlex = 0;
@@ -108,7 +110,7 @@ io.on('connection', sock => {
     players.set(sock.id, p);
     ack({ ok: true, id: sock.id, players: [...players.values()].map(pub), benches: benchNames(), stocks: market, history });
     sock.broadcast.emit('player', pub(p));
-    sysMsg(`${p.name} 進入台股大公園`);
+    sysMsg(`${p.name} 進入台股大公園`, false);
   });
 
   // 位置：前端每 0.1 秒送一次
@@ -124,7 +126,7 @@ io.on('connection', sock => {
     if (!p) return;
     const now = Date.now(); if (now - lastChat < 600) return; lastChat = now;
     const text = clean(d?.text, 50); if (!text) return;
-    pushChat({ id: p.id, name: p.name, title: p.title, text });
+    pushChat({ id: p.id, name: p.name, title: p.title, text }); lastHuman = now;
     // 提到股票就有人回報價
     const code = CODES.find(c => text.includes(c) || text.includes(NAMES[c]));
     const q = code && market.list.find(x => x.code === code);
@@ -204,7 +206,7 @@ io.on('connection', sock => {
     freeBench(p); players.delete(p.id);
     io.emit('leave', { id: p.id });
     if (hadBench) io.emit('benches', benchNames());
-    sysMsg(`${p.name} 離開了`);
+    sysMsg(`${p.name} 離開了`, false);
   });
 });
 
@@ -214,9 +216,9 @@ setInterval(() => {
   io.volatile.emit('state', [...players.values()].map(p => [p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), p.bench]));
 }, 100);
 
-/* ---------- 模擬股民在 里民活動中心聊天（有真人在線才講） ---------- */
+/* ---------- 模擬股民在 里民活動中心聊天（有真人在線才講；真人聊天時讓話 2 分鐘） ---------- */
 function botTalk() {
-  if (players.size) {
+  if (players.size && Date.now() - lastHuman > 120000) {
     let text = pick(BOT_LINES);
     if (market.list.length && Math.random() < 0.5) {
       const q = pick(market.list), n = NAMES[q.code], a = Math.abs(q.pct).toFixed(1);
@@ -225,7 +227,7 @@ function botTalk() {
     }
     pushChat({ bot: true, name: pick(BOT_NAMES), text });
   }
-  setTimeout(botTalk, 6000 + Math.random() * 4000);
+  setTimeout(botTalk, 15000 + Math.random() * 10000);
 }
 setTimeout(botTalk, 5000);
 

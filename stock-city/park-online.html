@@ -933,7 +933,7 @@ function flex(kind) {
     flexCd = 5; say(me, '請大家吃雞排＋珍奶！', 4); chickenParty();
     if (!NET.send('flex', { kind })) {
       sys(`[請客] ${st.avatar.name} 在財富自由雞排攤請大家吃雞排＋珍奶！`);
-      bots.slice(0, 4).forEach((b, i) => setTimeout(() => { const t = pick(THANKS); chatFrom(b.name, t, false, b.title); say(b.ch, t, 3); }, 500 + i * 450));
+      bots.slice(0, 4).forEach((b, i) => setTimeout(() => { const t = pick(THANKS); chatFrom(b.name, t, false, b.title, { npc: true }); say(b.ch, t, 3); }, 500 + i * 450));
     }
   }
 }
@@ -1351,29 +1351,30 @@ function addLine(html) {
   const p = document.createElement('p'); p.className = 'mb-0.5 break-all'; p.innerHTML = html;
   log.appendChild(p); while (log.children.length > 150) log.firstChild.remove(); log.scrollTop = log.scrollHeight;
 }
-const hhmm = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const sys = t => addLine(`<span class="text-[#ff7777]">[${hhmm()}] ${esc(t)}</span>`);
+const hhmm = (t = Date.now()) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const sys = (t, at) => addLine(`<span class="text-[#ff7777]">[${hhmm(at)}] ${esc(t)}</span>`);
+const npcTag = '<span class="text-[10px] px-1 rounded bg-slate-500 text-white align-middle">NPC</span> ';
 const titleTag = t => t ? `<span class="text-[#ffb04c]">〔${esc(t)}〕</span>` : '';
 const botTitle = name => BOTS.find(b => b.name === name)?.title ?? '';
-function chatFrom(name, text, mine, title) {
-  addLine(`${titleTag(title)}<span class="${mine ? 'text-[#ff8cff]' : 'text-[#55ff55]'}">${esc(name)}</span>：${esc(text)}`);
+function chatFrom(name, text, mine, title, { at, npc } = {}) {
+  addLine(`${at ? `<span class="text-[#9fa8ff]">[${hhmm(at)}]</span> ` : ''}${npc ? npcTag : ''}${titleTag(title)}<span class="${mine ? 'text-[#ff8cff]' : 'text-[#55ff55]'}">${esc(name)}</span>：${esc(text)}`);
 }
 function renderUsers() {
   const others = [...remotes.values()].map(r => ({ name: r.name, title: r.title, status: statusOf(r.pos, r.bench !== -1), real: 1 }));
   const list = [{ name: st.avatar.name, title: st.avatar.title, status: myStatus(), me: 1 }, ...others, ...bots];
-  $('ucount').textContent = `(${list.length})`;
-  $('users').innerHTML = list.map(u => `<li class="truncate"><span class="${u.real ? 'text-[#7ff]' : 'text-[#55ff55]'}">${u.me ? '★' : u.real ? '◆' : '·'}${esc(u.name)}</span>${u.title ? `<br>${titleTag(u.title)}` : ''}<br><span class="text-[#9fa8ff]">[${esc(u.status)}]</span></li>`).join('');
+  $('ucount').textContent = `真人 ${others.length + 1}・NPC ${bots.length}`;
+  $('users').innerHTML = list.map(u => `<li class="truncate${u.me || u.real ? '' : ' opacity-75'}">${u.me || u.real ? '' : npcTag}<span class="${u.real ? 'text-[#7ff]' : u.me ? 'text-[#ff8cff]' : 'text-[#55ff55]'}">${u.me ? '★' : u.real ? '◆' : ''}${esc(u.name)}</span>${u.title ? `<br>${titleTag(u.title)}` : ''}<br><span class="text-[#9fa8ff]">[${esc(u.status)}]</span></li>`).join('');
 }
 /** 單機模式才由前端讓模擬股民講話；連線時改由伺服器統一發送 */
 function botTalk() {
-  if (!NET.online) { const b = pick(bots), line = pick(BOT_LINES); chatFrom(b.name, line, false, b.title); say(b.ch, line); }
-  setTimeout(botTalk, rnd(6000, 10000));
+  if (!NET.online) { const b = pick(bots), line = pick(BOT_LINES); chatFrom(b.name, line, false, b.title, { npc: true }); say(b.ch, line); }
+  setTimeout(botTalk, rnd(15000, 25000));
 }
 $('chatF').addEventListener('submit', e => {
   e.preventDefault();
   const t = $('msg').value.trim(); if (!t) return;
   // 連線時送給伺服器，等伺服器廣播回來再顯示（大家看到的順序一致）
-  if (!NET.send('chat', { text: t })) { chatFrom(st.avatar.name, t, true, st.avatar.title); say(me, t, 4); sfx.msg(); }
+  if (!NET.send('chat', { text: t })) { chatFrom(st.avatar.name, t, true, st.avatar.title, { at: Date.now() }); say(me, t, 4); sfx.msg(); }
   $('msg').value = '';
 });
 $('msg').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') $('msg').blur(); });
@@ -1701,6 +1702,7 @@ function tryJoin() {
     clearRemotes(); res.players.forEach(addRemote);
     onBenches(res.benches);
     log.innerHTML = ''; res.history.forEach(m => onChat(m, true));
+    if (res.history.length) addLine('<span class="text-[#9fa8ff]">──── 以上是先前的對話 ────</span>');
     applyMarket(res.stocks);
     updateStatusBar(); renderUsers();
   });
@@ -1742,9 +1744,9 @@ function onState(list) {
 }
 function onChat(m, quiet) {
   if (!m) return;
-  if (m.sys) { sys(m.text); return; }
+  if (m.sys) { sys(m.text, m.t); return; }
   const mine = m.id && m.id === NET.id;
-  chatFrom(m.name, m.text, mine, m.title ?? (m.bot ? botTitle(m.name) : ''));
+  chatFrom(m.name, m.text, mine, m.title ?? (m.bot ? botTitle(m.name) : ''), { at: m.bot ? 0 : m.t, npc: m.bot });
   const ch = mine ? me : m.id ? remotes.get(m.id)?.ch : bots.find(b => b.name === m.name)?.ch;
   if (ch && !quiet) say(ch, m.text, 4);
   if (!quiet) sfx.msg();
