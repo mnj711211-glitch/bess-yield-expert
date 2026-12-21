@@ -1,5 +1,12 @@
 # 機密設定
 ess-backend/.env
+hr-leave-sync/.env
+hr-leave-sync/leave_today.json
+hr-leave-sync/chrome_profile/
+hr-leave-sync/debug_screenshot.png
+hr-leave-sync/debug_page.html
+hr-leave-sync-package/
+hr-leave-sync-package.zip
 ess-backend/cache.json
 ess-backend/firebase-key.json
 *firebase-key*.json
@@ -33,3 +40,26 @@ allowed_users.json
 
 # 編輯備份
 *.bak
+
+# ===== 三方協作：機密一律不進 repo =====
+.env
+.env.*
+!.env.example
+**/.env
+*secret*.json
+client_secret*.json
+token.json
+*.pem
+*.p12
+*.key
+setup_secrets.sh
+**/firebase-key.json
+**/chrome_profile/
+**/Cookies
+cache.json
+
+# 個人／暫存
+desktop.ini
+out1.txt
+server_log.txt
+temp_check.js
