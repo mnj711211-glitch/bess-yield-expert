@@ -100,7 +100,7 @@ const benchOwner = Array(BENCH_COUNT).fill(null);         // 每張長椅的佔�
 benchOwner[BOT_BENCH] = 'bot';
 const LOOK_KEYS = ['name', 'shirt', 'style', 'print', 'hat', 'prop', 'title', 'type', 'gender', 'animal', 'hair', 'orange'];
 const lookOf = p => Object.fromEntries(LOOK_KEYS.map(k => [k, p[k]]));
-const pub = p => ({ id: p.id, ...lookOf(p), sleep: p.sleep && { gear: p.sleep.gear, sec: Math.floor((Date.now() - p.sleep.sleepStartTime) / 1000) }, weapon: p.weapon, car: p.car, rich: p.rich, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+const pub = p => ({ id: p.id, ...lookOf(p), sleep: p.sleep && { gear: p.sleep.gear, sec: Math.floor((Date.now() - p.sleep.sleepStartTime) / 1000) }, weapon: p.weapon, car: p.car, rich: p.rich, wanted: p.wanted, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
 const benchNames = () => benchOwner.map(o => (o === 'bot' ? '套牢阿伯' : o ? players.get(o)?.name ?? null : null));
 function freeBench(p) {
   if (p.bench >= 0 && benchOwner[p.bench] === p.id) benchOwner[p.bench] = null;
@@ -123,6 +123,34 @@ function oweSleep(sk, pay) {
 }
 function takeOwed(sk) { const o = sleepOwed.get(sk); if (!o) return null; sleepOwed.delete(sk); if (Date.now() - o.t > 86_400_000) return null; const { t, ...pay } = o; return pay; }
 let lastTipMsg = 0;
+
+/* ---------- 台味載具：誰在開由伺服器決定；NPC 開的車照固定路線走（位置只跟時間有關，不必廣播） ---------- */
+// path 橢圓路線 [中心x, 中心z, 半徑x, 半徑z, 一圈秒數]；home 停車位 [x, z, yaw]。要和前端 VEHICLES 一致
+const VEHICLES = [
+  { name: '阿嬤的資源回收三輪車', npc: '回收阿嬤', path: [0, -20, 2.6, 18, 50] },
+  { name: '買菜小綿羊', home: [6.5, 7, -0.6] },
+  { name: '粉紅外送機車', npc: '外送小哥', path: [4, 18, 8, 12, 18] },
+  { name: '綠色外送機車', home: [-7.5, -3, 1.2] },
+  { name: '公園巡邏高爾夫球車', npc: '公園管理員', path: [34, 10, 12, 10, 30] },
+];
+const VEH_BACK = 25_000;                     // 棄車 25 秒後自動回原位
+function vehHome(i, t = Date.now()) {
+  const c = VEHICLES[i]; if (c.home) return { x: c.home[0], z: c.home[1], yaw: c.home[2] };
+  const [cx, cz, rx, rz, T] = c.path, a = (t / 1000 / T % 1) * Math.PI * 2;
+  return { x: cx + rx * Math.cos(a), z: cz + rz * Math.sin(a), yaw: Math.atan2(-rx * Math.sin(a), rz * Math.cos(a)) };
+}
+const vehs = VEHICLES.map((c, i) => ({ o: null, npc: !!c.npc, ...vehHome(i), t: 0 }));   // o 駕駛 id、t 棄車時間
+const vehPub = (v, i) => ({ i, o: v.o, npc: v.npc, x: r2(v.x), z: r2(v.z), yaw: r2(v.yaw) });
+const vehOf = p => vehs.findIndex(v => v.o === p.id);
+function vehReset(i) { Object.assign(vehs[i], { o: null, npc: !!VEHICLES[i].npc, ...vehHome(i), t: 0 }); io.emit('veh', vehPub(vehs[i], i)); }
+function vehLeave(p, d) {                     // 下車：車留在原地；home = 被拖吊，直接回原位
+  const i = vehOf(p); if (i < 0) return; const v = vehs[i];
+  if (d?.home) return vehReset(i);
+  const x = num(d?.x, BOUNDS.x0, BOUNDS.x1, p.x), z = num(d?.z, BOUNDS.z0, BOUNDS.z1, p.z), near = Math.hypot(x - p.x, z - p.z) < 6;
+  Object.assign(v, { o: null, npc: false, x: near ? x : p.x, z: near ? z : p.z, yaw: num(d?.yaw, -10, 10, p.yaw), t: Date.now() });
+  io.emit('veh', vehPub(v, i));
+}
+setInterval(() => vehs.forEach((v, i) => { if (!v.o && v.t && Date.now() - v.t > VEH_BACK) vehReset(i); }), 1000);
 
 const paintScore = { r: 0, g: 0 };           // 漆彈命中：r 多（紅）、g 空（綠）
 
@@ -149,11 +177,11 @@ io.on('connection', sock => {
     p = {
       id: sock.id,
       ...avatarOf(d),
-      x: 0, y: 0, z: 12, yaw: Math.PI, bench: -1, sleep: null, weapon: null, car: false, rich: false,
+      x: 0, y: 0, z: 12, yaw: Math.PI, bench: -1, sleep: null, weapon: null, car: false, rich: false, wanted: 0,
     };
     sleepKey = p.sk = sk;                      // 只留在伺服器，pub() 不會送出去
     players.set(sock.id, p);
-    ack({ ok: true, id: sock.id, players: [...players.values()].map(pub), benches: benchNames(), stocks: market, history, evt: evtSnapshot(), paint: paintScore, sleepPay: takeOwed(sleepKey) });
+    ack({ ok: true, id: sock.id, players: [...players.values()].map(pub), benches: benchNames(), stocks: market, history, evt: evtSnapshot(), paint: paintScore, sleepPay: takeOwed(sleepKey), vehs: vehs.map(vehPub), now: Date.now() });
     sock.broadcast.emit('player', pub(p));
     sysMsg(`${p.name} 進入台股大公園`, false);
   });
@@ -198,7 +226,7 @@ io.on('connection', sock => {
       if (!inPark(p)) return ack({ ok: false, reason: 'far' });
       freeBench(p); p.bench = -2;
     }
-    p.y = 0; p.sleep = { sleepStartTime: Date.now(), gear: Object.hasOwn(GEAR, d?.gear ?? '') ? d.gear : 'grass', tips: 0 };
+    vehLeave(p); p.y = 0; p.sleep = { sleepStartTime: Date.now(), gear: Object.hasOwn(GEAR, d?.gear ?? '') ? d.gear : 'grass', tips: 0 };
     ack({ ok: true, x: p.x, z: p.z });
     sock.broadcast.emit('sleep', { id: p.id, on: true, gear: p.sleep.gear, sec: 0 });
     if (i >= 0 || had) io.emit('benches', benchNames());
@@ -227,6 +255,40 @@ io.on('connection', sock => {
     if (!p) return;
     p.car = !!d?.car && !inArena(p); p.rich = !!d?.rich;
     sock.broadcast.emit('flags', { id: p.id, car: p.car, rich: p.rich });
+  });
+
+  // 🛵 搶車／上車、跳車
+  sock.on('ride', (d, ack) => {
+    if (!p || typeof ack !== 'function') return;
+    const i = d?.i, v = Number.isInteger(i) ? vehs[i] : null;
+    if (!v || p.sleep || p.bench !== -1 || inArena(p) || vehOf(p) >= 0) return ack({ ok: false, reason: 'no' });
+    if (v.o) return ack({ ok: false, reason: 'taken' });
+    if (v.npc) Object.assign(v, vehHome(i));                       // NPC 開著的車：位置照時間算
+    if (Math.hypot(v.x - p.x, v.z - p.z) > 8) return ack({ ok: false, reason: 'far' });
+    const stolen = v.npc; Object.assign(v, { o: p.id, npc: false, t: 0 });
+    ack({ ok: true, stolen, ...vehPub(v, i) });
+    sock.broadcast.emit('veh', { ...vehPub(v, i), stolen });
+    const now = Date.now();
+    if (stolen && now - (lastFlex.steal ?? 0) > 8000) { lastFlex.steal = now; sysMsg(`[搶車] ${p.name} 搶走了${VEHICLES[i].npc}的${VEHICLES[i].name.replace('阿嬤的', '')}！`, false); }
+  });
+  sock.on('unride', d => { if (p) vehLeave(p, d); });
+  sock.on('honk', () => { const now = Date.now(); if (!p || vehOf(p) < 0 || now - (lastFlex.honk ?? 0) < 250) return; lastFlex.honk = now; sock.broadcast.emit('honk', { id: p.id }); });
+  // 開車撞到其他玩家：伺服器確認真的在開車、真的靠得很近，同一個人 2.5 秒內只算一次
+  const bumped = new Map();
+  sock.on('bump', d => {
+    const q = players.get(d?.to), i = p ? vehOf(p) : -1, now = Date.now();
+    if (i < 0 || !q || q === p || q.bench !== -1 || vehOf(q) >= 0 || now - (bumped.get(q.id) ?? 0) < 2500) return;
+    const dx = q.x - p.x, dz = q.z - p.z, dist = Math.hypot(dx, dz); if (dist > 5) return;
+    bumped.set(q.id, now); if (bumped.size > 200) bumped.delete(bumped.keys().next().value);
+    io.emit('hit', { from: p.id, to: q.id, dx: r2(dist > 0.01 ? dx / dist : 1), dz: r2(dist > 0.01 ? dz / dist : 0), car: i === 0 ? 2 : 1, dmg: '叭！' });
+  });
+  // ⭐ 通緝星數：讓別人看得到有人在被追；結果（被捕／逃脫）公告
+  sock.on('wanted', d => {
+    if (!p) return; const now = Date.now(), n = Math.floor(num(d?.n, 0, 5, 0));
+    if (n !== p.wanted && now - (lastFlex.star ?? 0) > 150) { lastFlex.star = now; p.wanted = n; sock.broadcast.emit('wanted', { id: p.id, n }); }
+    else if (!n) { p.wanted = 0; sock.broadcast.emit('wanted', { id: p.id, n: 0 }); }
+    if (!['busted', 'escaped'].includes(d?.end) || now - (lastFlex.end ?? 0) < 6000) return; lastFlex.end = now;
+    sysMsg(d.end === 'busted' ? `[逮捕] ${p.name} 飆車被公園管理員抓到，開單 $50！` : `[車神] ${p.name} 甩開公園管理員，榮登大公園車神！`, false);
   });
 
   // 炫富：撒錢、請吃雞排（有冷卻，避免洗版）
@@ -418,7 +480,7 @@ io.on('connection', sock => {
   sock.on('disconnect', () => {
     liveLeave();
     if (!p) return;
-    fistLeave(p.id);
+    fistLeave(p.id); vehLeave(p);
     if (evt?.kind === 'box') { const j = evt.boxes.findIndex(b => b.owner === p.id); if (j >= 0) freeBox(evt, j); }
     const hadBench = p.bench >= 0; oweSleep(sleepKey, settleSleep(p));
     freeBench(p); players.delete(p.id);

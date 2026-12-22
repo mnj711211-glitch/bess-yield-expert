@@ -28,6 +28,7 @@
 | 5c | 台股大公園 Online：睡公園掛網賺津貼（伺服器計時、4 種睡眠裝備、斷線補發、路人接濟） | Claude | 改 stock-city/park-online.html、server/；進公園按「鋪紙箱睡覺」或點長椅／空地，醒來領津貼 |
 | 5d | 台股大公園 Online：滑雪場＋釣蝦場畫面、特效、音效升級，戰利品圖鑑 | Claude | 改 stock-city/park-online.html、server/server.js；到公園東側玩兩個小遊戲，右上角可靜音 |
 | 5e | 台股大公園 Online：保夾機＋香腸伯十八啦畫面、手感、音效升級 | Claude | 改 stock-city/park-online.html；到公園玩兩個小遊戲，右上角可靜音 |
+| 5f | 台股大公園 Online：台味載具搶奪＋五星通緝（三輪車、小綿羊、外送車、巡邏車；管理員追捕、開單、車神獎勵） | Claude | 改 stock-city/park-online.html、server/server.js；靠近車子按 F 搶車，撞人升星，甩開 15 秒拿 $50 |
 
 ## 完成
 
