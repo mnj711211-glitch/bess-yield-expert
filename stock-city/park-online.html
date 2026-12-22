@@ -49,14 +49,22 @@
   .coarse #mini{padding:4px}
   .coarse #mini > div{padding:8px}
   .coarse #miniCv{width:auto;height:auto;max-width:100%;max-height:calc(100dvh - 130px);margin:0 auto;display:block}
-  .coarse #miniHelp{font-size:12px}
+  .coarse #miniHelp{font-size:12px;line-height:1.45;flex-basis:100%;min-width:0}   /* 手機直式：說明自己一整行，按鈕排到下面 */
+  .coarse #miniAct,.coarse #miniPad{margin-left:auto}
+  .coarse #mini > div{max-height:100dvh;overflow:auto}
   @media (orientation:landscape){
     .coarse #chat{right:auto;width:min(44vw,380px);height:auto!important;bottom:6px}
     .coarse #hint{bottom:calc(96px + env(safe-area-inset-bottom))}
     .coarse #arenaTip{bottom:calc(140px + env(safe-area-inset-bottom))}
     .coarse #mk{left:8px;right:auto;top:8px;bottom:8px;width:min(380px,52vw);max-height:none}
     .coarse #joy{bottom:16px!important}
-    .coarse #mini > div{max-width:min(760px,calc((100dvh - 120px) * 1.64 + 20px))}
+    /* 橫向：遊戲畫面在左，說明＋按鈕直排在右邊，不會被擠出螢幕 */
+    .coarse #mini > div{display:grid;grid-template-columns:auto minmax(170px,230px);column-gap:10px;align-items:start;width:auto;max-width:calc(100vw - 8px)}
+    .coarse #mini > div > :first-child{grid-column:1 / -1}
+    .coarse #miniCv{max-height:calc(100dvh - 72px)}
+    .coarse #miniBar{flex-direction:column;flex-wrap:nowrap;align-items:stretch;margin-top:0}
+    .coarse #miniHelp{flex:0 0 auto}
+    .coarse #miniAct,.coarse #miniPad{margin-left:0;justify-content:center}
   }
 </style>
 </head>
@@ -129,8 +137,8 @@
       <button id="miniClose" class="px-3 h-9 rounded-lg bg-white/15 hover:bg-white/30 font-bold">離開 <kbd class="fine-only text-xs opacity-70">Esc</kbd></button>
     </div>
     <canvas id="miniCv" width="720" height="440" class="w-full rounded-xl bg-black touch-none select-none" aria-label="小遊戲畫面"></canvas>
-    <div class="flex items-center gap-2 mt-2">
-      <p id="miniHelp" class="text-sm text-slate-300 flex-1"></p>
+    <div id="miniBar" class="flex flex-wrap items-center gap-2 mt-2">
+      <p id="miniHelp" class="text-sm text-slate-300 flex-1 min-w-[16rem]"></p>
       <div id="miniAct" class="flex flex-wrap gap-2 justify-end"></div>
       <div id="miniPad" class="hidden gap-2">
         <button data-pad="-1" class="w-16 h-12 rounded-lg bg-white/20 text-2xl font-bold touch-none" aria-label="往左">◀</button>
