@@ -36,6 +36,7 @@
   .coarse #sb > *{flex-shrink:0}
   .coarse #bChat.unread::after{content:"";display:inline-block;width:8px;height:8px;margin-left:4px;border-radius:50%;background:#ff3b3b;vertical-align:middle}
   .coarse #side{top:calc(40px + env(safe-area-inset-top));right:6px;font-size:12px;gap:4px}
+  .coarse #paintHud{left:6px;top:calc(40px + env(safe-area-inset-top));width:172px;font-size:12px;padding:6px}
   .coarse #side:not(.open){display:none!important}
   .coarse #side button{height:34px;padding:0 8px}
   .coarse #chat{left:6px;right:6px;width:auto;top:calc(40px + env(safe-area-inset-top));bottom:auto;height:min(44vh,340px)!important;font-size:14px}
@@ -84,7 +85,7 @@
   <button id="bFull" type="button" class="m-only hidden items-center px-2 rounded bg-white/15" aria-label="全螢幕橫向">⛶</button>
   <button id="bLive" type="button" class="px-2 rounded bg-sky-600 hover:bg-sky-500 font-bold" aria-label="直播間">📺<span class="m-hide"> 直播間</span></button>
   <button id="bMore" type="button" class="m-only items-center px-2 rounded bg-amber-600 font-bold ml-auto" aria-expanded="false">🎉功能</button>
-  <span class="fine-only text-slate-300">WASD 移動 · E 互動 · Space 揮拳 · M 撒錢 · C 超跑 · V 雞排 · R 暴發戶 · B 抽菸 · N 喝酒 · F 翻桌</span>
+  <span class="fine-only text-slate-300">WASD 移動 · E 互動 · Space 揮拳 · M 撒錢 · C 超跑 · V 雞排 · R 暴發戶 · B 抽菸 · N 喝酒 · F 翻桌 · G 漆彈槍</span>
   <button id="bChat" class="ml-auto btn80 text-sm"><span class="m-hide">里民活動中心</span><span class="m-only">💬聊天</span></button>
 </div>
 
@@ -113,6 +114,7 @@
 <!-- 右側：多空市況切換＋暴發戶專區（進城後才顯示） -->
 <div id="side" class="hidden fixed right-2 top-[4.6rem] z-20 flex flex-col items-end gap-1.5 text-sm">
   <button id="bDress" type="button" class="px-3 h-9 rounded-xl bg-slate-900/80 text-white font-bold hover:bg-slate-700">👕 換裝／換角色</button>
+  <button id="bGun" type="button" class="px-3 h-9 rounded-xl bg-violet-700/90 text-white font-bold hover:bg-violet-600">🔫 漆彈槍 <kbd class="fine-only text-xs opacity-70">G</kbd></button>
   <div class="bg-slate-900/80 rounded-xl p-1 flex gap-1" role="group" aria-label="多空市況切換">
     <button data-mood="live" class="px-2 h-9 rounded-lg font-bold text-white">📡 即時</button>
     <button data-mood="bull" class="px-2 h-9 rounded-lg font-bold text-white">🔴 大漲狂歡</button>
@@ -127,7 +129,17 @@
     <button data-rich="drink" class="px-2 h-9 rounded-lg bg-white/15 hover:bg-white/30 text-amber-100 font-bold">🍺 喝酒 <kbd class="fine-only text-xs opacity-70">N</kbd></button>
   </div>
 </div>
-<div id="arenaTip" class="hidden fixed left-1/2 -translate-x-1/2 bottom-[4.4rem] z-20 bg-red-700/90 text-white font-bold px-4 py-1.5 rounded-full text-sm whitespace-nowrap shadow"><span class="fine-only">按 E 撿取/換武器｜Space 痛扁外資主力｜1~5 快速切換</span><span class="coarse-only">按 E 撿取/換武器｜揮拳 痛扁外資主力</span></div>
+<!-- 漆彈：多空命中計分條（進競技場／公園才出現） -->
+<div id="paintHud" class="hidden fixed left-2 top-[4.6rem] z-10 w-[230px] rounded-xl bg-slate-900/80 text-white p-2 text-sm" role="group" aria-label="多空漆彈命中計分">
+  <div class="flex justify-between font-black"><span id="phR" class="text-red-300">多 0</span><span class="text-xs font-bold text-slate-300 self-center">漆彈命中</span><span id="phG" class="text-green-300">0 空</span></div>
+  <div class="mt-1 h-3 rounded-full overflow-hidden" style="background:#22c55e"><div id="phBar" style="height:100%;width:50%;background:#ef4444;border-right:2px solid #fff;transition:width .3s"></div></div>
+  <div id="phSolo" class="mt-1 text-xs text-slate-300">單機練習：打 NPC、沙包也計分</div>
+  <div id="phPick" class="hidden mt-2 gap-1.5">
+    <button type="button" data-paint="r" class="flex-1 h-9 rounded-lg font-bold text-white" style="background:#b91c1c">漲停紅</button>
+    <button type="button" data-paint="g" class="flex-1 h-9 rounded-lg font-bold text-white" style="background:#15803d">跌停綠</button>
+  </div>
+</div>
+<div id="arenaTip" class="hidden fixed left-1/2 -translate-x-1/2 bottom-[4.4rem] z-20 bg-red-700/90 text-white font-bold px-4 py-1.5 rounded-full text-sm whitespace-nowrap shadow"><span class="fine-only">按 E 撿取/換武器｜Space 痛扁外資主力｜1~6 快速切換</span><span class="coarse-only">按 E 撿取/換武器｜揮拳 痛扁外資主力</span></div>
 <!-- 小遊戲視窗（釣蝦／滑雪） -->
 <div id="mini" class="hidden fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-2">
   <div class="w-full max-w-[760px] bg-slate-900/90 rounded-2xl border-2 border-white/20 p-3 text-white shadow-2xl">
@@ -887,6 +899,8 @@ function redFlash(x, y, z) {
  *   anim：攻擊動作；dur 動作秒數；hitAt 幾秒後打中；cd 冷卻；range 攻擊距離；power 搖晃力道；fx 打中特效
  * =================================================================== */
 const sbTop = sb => [sb.x, ARENA_Y + 3, sb.z];
+/** 漆彈顏色：r 漲停紅、g 跌停綠（射擊邏輯在 8e） */
+const PAINT = { r: { hex: 0xef4444, name: '漲停紅', word: '紅到發紫！' }, g: { hex: 0x22c55e, name: '跌停綠', word: '被綠了！' } };
 const WEAPONS = [
   { id: 'chair', name: '摺疊椅', anim: 'smash', dur: 0.6, hitAt: 0.33, cd: 0.7, range: 2.7, power: 2.6,
     fx(sb) { const [x, y, z] = sbTop(sb); damageText(x, y, z, '-1888'); wordText(x, y, z, '哐！'); sfx.clang(); burst(x, y - 0.8, z, { colors: [0xdddddd, 0xffffff], n: 6, speed: 3, life: 0.5 }); } },
@@ -901,6 +915,7 @@ const WEAPONS = [
     fx(sb) { const [x, y, z] = sbTop(sb); damageText(x, y, z, '-1200'); wordText(x, y, z, '乾杯！'); sfx.glass(); burst(x, y - 0.6, z, { colors: [0x2fb84a, 0x9be7a8, 0xe8fff0], n: 10, speed: 4.5, life: 0.9, opacity: 0.85 }); } },
   { id: 'stool', name: '紅色塑膠板凳', anim: 'fast', dur: 0.25, hitAt: 0.12, cd: 0.25, range: 2.4, power: 1.6,
     fx(sb) { const [x, y, z] = sbTop(sb); damageText(x, y, z, '-9999'); wordText(x, y, z, '在地武器！'); sfx.clang(); redFlash(x, y - 1.2, z); burst(x, y - 1, z, { colors: [0xff1a1a, 0xff6b6b], n: 10, speed: 4, life: 0.5, grav: 4, size: 0.8 }); } },
+  { id: 'paint', name: '漆彈槍', gun: true, anim: 'punch', dur: 0.1, hitAt: 0, cd: 0.28, range: 0, power: 0, fx() {} },   // 射擊邏輯在 8e
 ];
 const WEAPON = Object.fromEntries(WEAPONS.map(w => [w.id, w]));
 /** 武器模型：握把在原點，沿 -y 延伸（拿在手上時再往前傾） */
@@ -939,13 +954,26 @@ function weaponModel(id) {
     box(0.16, 0.16, 0.08, 0x7a0d0d, 0, -0.38, 0, g);                             // 中間的洞
     [[-0.26, -0.12], [0.26, -0.12], [-0.26, -0.64], [0.26, -0.64]].forEach(([x, y]) => { const l = box(0.08, 0.08, 0.55, red, x * 1.1, y, 0.3, g); l.rotation.x = y > -0.4 ? -0.15 : 0.15; });
   }
+  if (id === 'paint') {                                                          // 漆彈槍：槍管沿 -y（手臂前伸時就是正前方），+z 是上面
+    const dark = lam(0x2b2f38), grey = lam(0x8a93a3), cyl = (r, h, m, y, z) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 8), m); c.position.set(0, y, z); g.add(c); return c; };
+    box(0.12, 0.14, 0.26, dark, 0, -0.02, -0.08, g);                              // 握把
+    box(0.16, 0.62, 0.18, dark, 0, -0.26, 0.12, g);                               // 槍身
+    box(0.17, 0.2, 0.05, 0xffc400, 0, -0.32, 0.12, g);                            // 黃色飾條
+    box(0.1, 0.12, 0.22, grey, 0, -0.44, -0.06, g);                               // 前握把
+    cyl(0.05, 0.6, grey, -0.82, 0.13);                                            // 槍管
+    const tank = lam(PAINT.r.hex, { emissive: 0x1a1a1a });
+    const pot = new THREE.Mesh(new THREE.IcosahedronGeometry(0.17, 1), tank); pot.position.set(0, -0.22, 0.36); pot.name = 'paintTank'; g.add(pot);   // 儲彈罐＝子彈顏色
+    cyl(0.075, 0.1, tank, -1.1, 0.13).name = 'paintTank';                         // 槍口環
+    cyl(0.07, 0.34, grey, 0.2, 0.1);                                              // 後方氣瓶
+    const mz = new THREE.Object3D(); mz.name = 'muzzle'; mz.position.set(0, -1.18, 0.13); g.add(mz);
+  }
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   return g;
 }
 /** 擂台角落的武器架：每把武器一個座位，被拿走就空著 */
 const RACK = {};
 WEAPONS.forEach((w, i) => {
-  const [ox, oz] = [[-5.2, -5.2], [5.2, -5.2], [-5.2, 5.2], [5.2, 5.2], [0, 5.4]][i];
+  const [ox, oz] = [[-5.2, -5.2], [5.2, -5.2], [-5.2, 5.2], [5.2, 5.2], [0, 5.4], [0, -5.4]][i];
   const x = ARENA.x + ox, z = ARENA.z + oz;
   box(1.1, 0.5, 1.1, 0x8d6e63, x, ARENA_Y + 0.25, z);
   const holder = new THREE.Group(); holder.position.set(x, ARENA_Y + 1.15, z); scene.add(holder);
@@ -957,11 +985,15 @@ let held = null;                    // 目前手上的武器 id
 /** 角色手上換武器（null = 空手），會暫時藏起換裝道具 */
 function setWeapon(ch, id) {
   clearGroup(ch.weapon); ch.weaponId = WEAPON[id] ? id : null;
-  if (ch.weaponId) { const m = weaponModel(id); m.rotation.x = -1.2; ch.weapon.add(m); }
+  ch.gun = ch.muzzle = null; ch.armL.rotation.z = 0; ch.weapon.position.y = -(ch.armLen + 0.1);
+  if (ch.weaponId) {
+    const m = weaponModel(id); m.rotation.x = WEAPON[id].gun ? 0 : -1.2; ch.weapon.add(m);
+    if (WEAPON[id].gun) { ch.gun = m; ch.muzzle = m.getObjectByName('muzzle'); if (ch === me) tintGun(m, paintColor); }
+  }
   ch.prop.visible = !ch.weaponId;
 }
 function takeWeapon(id) {
-  if (!inArena(pos) || mode !== 'walk' || riding || !WEAPON[id]) return;
+  if (!WEAPON[id] || !(WEAPON[id].gun ? inPaint : inArena)(pos) || mode !== 'walk' || riding) return;
   if (held === id) { dropWeapon('放下武器，改用拳頭'); return; }
   if (held) RACK[held].show(true);
   held = id; RACK[id].show(false); setWeapon(me, id);
@@ -969,7 +1001,7 @@ function takeWeapon(id) {
 }
 function dropWeapon(msg) {
   if (!held) return;
-  RACK[held].show(true); held = null; setWeapon(me, null);
+  RACK[held].show(true); held = null; trigger.on = false; setWeapon(me, null);
   NET.send('weapon', { w: null }); if (msg) toast(msg);
 }
 
@@ -1567,7 +1599,7 @@ function lightning(x, z) {
 /** 被雷劈：全身焦黑＋爆炸頭，原地躺平 5 秒 */
 function startZap(ch) {
   const R = ch.root.position; lightning(R.x, R.z);
-  ch.zapT = ZAP_SEC;
+  ch.zapT = ZAP_SEC; dyeOff(ch);
   ch.pose.traverse(o => { if (o.isMesh && !o.userData.orig) { o.userData.orig = o.material; o.material = charMat; } });
   if (!ch.afro) {
     ch.afro = new THREE.Group(); ch.afro.position.set(0, 2.15, 0); ch.pose.add(ch.afro);
@@ -2321,6 +2353,323 @@ function spawnPark2() {
 }
 
 /* ===================================================================
+ * 8e. 🔫 多空對決：漆彈射擊（競技場＋睡公園區）
+ *   漆彈槍掛在 weaponSlot（WEAPONS 的 'paint'），所以人類、動物都能拿，槍口位置跟著手臂長度走。
+ *   效能重點：
+ *     1. 落點在「發射那一刻」就用射線沿拋物線算好，飛行中每幀只做角色距離判定，不掃場景
+ *     2. 漆彈＋噴濺粒子共用一個 InstancedMesh、漆漬共用另一個，全部只多 2 次繪製
+ *     3. 物件全部預先建好重複使用（漆漬最多 50 片，滿了最舊的先淡出回收）
+ *   連線：fire_paintball（起點、速度、顏色）、hit_player（打中誰，由伺服器驗證後計分）
+ * =================================================================== */
+const PAINT_SPEED = 24, PAINT_G = 14, PAINT_LIFE = 3, DYE_SEC = 5;          // 初速、重力要和 server.js 一致
+const PAINT_ZONE = { x0: 19, x1: 49, z0: -27, z1: 25 };                     // 競技場＋公園＋中間走道（要和 server.js 一致）
+const PAINT_STAND = { x: 40, z: -3 };
+const inPaint = p => p.x > PAINT_ZONE.x0 && p.x < PAINT_ZONE.x1 && p.z > PAINT_ZONE.z0 && p.z < PAINT_ZONE.z1;
+const PCOL = { r: new THREE.Color(PAINT.r.hex), g: new THREE.Color(PAINT.g.hex) };
+let paintColor = 'r', paintShot = 0; const paintScore = { r: 0, g: 0 };
+const hasGun = () => held === 'paint';
+
+{ // 公園入口的漆彈槍補給箱
+  signBoard(PAINT_STAND.x, PAINT_STAND.z, 0, '🔫 多空對決', 'E 領漆彈槍・紅綠互射', '#7c3aed');
+  box(1.5, 0.6, 0.8, 0x6d4c41, PAINT_STAND.x, 0.3, PAINT_STAND.z + 0.6);
+  ['r', 'g'].forEach((c, i) => { const g = weaponModel('paint'); tintGun(g, c); g.rotation.set(0, 0, Math.PI / 2); g.position.set(PAINT_STAND.x - 0.55, 0.72, PAINT_STAND.z + 0.45 + i * 0.32); scene.add(g); });
+}
+/** 儲彈罐與槍口環換成目前子彈的顏色 */
+function tintGun(g, c) { g.traverse(o => { if (o.name === 'paintTank') o.material.color.setHex(PAINT[c].hex); }); }
+
+/* ---------- 物件池 1：漆彈＋噴濺粒子 ---------- */
+const DOT_MAX = 128, dots = Array.from({ length: DOT_MAX }, () => ({ on: false, ball: false, p: new THREE.Vector3(), v: new THREE.Vector3(), t: 0, life: 0, size: 1, c: 'r', owner: null, key: '', mine: false, hitT: 0, hitP: new THREE.Vector3(), hitN: new THREE.Vector3(), hitR: 1 }));
+const dotMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshLambertMaterial({ color: 0xffffff }), DOT_MAX);
+/* ---------- 物件池 2：漆漬（貼地／貼牆圓盤） ---------- */
+const DECAL_MAX = 50, DECAL_SOFT = 44, DECAL_LIFE = 30, DECAL_FADE = 0.8;
+const decals = Array.from({ length: DECAL_MAX }, (_, i) => ({ i, on: false, born: 0, fadeAt: 0 }));
+let decalSeq = 0;
+const splatTex = canvasTex(512, 512, x => {                                  // 2×2 種不規則漆漬，只用透明度
+  x.fillStyle = '#fff';
+  for (let k = 0; k < 4; k++) {
+    const cx = 128 + (k % 2) * 256, cy = 128 + (k >> 1) * 256, dot = (a, d, r) => { x.beginPath(); x.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, r, 0, 7); x.fill(); };
+    dot(0, 0, 58);
+    for (let i = 0; i < 11; i++) { const a = i / 11 * 6.283 + rnd(-0.2, 0.2), d = rnd(42, 66); dot(a, d, rnd(12, 26)); if (Math.random() < 0.6) { dot(a, d + rnd(20, 26), rnd(6, 10)); dot(a, Math.min(112, d + rnd(34, 46)), rnd(3, 7)); } }
+  }
+});
+const decalAttr = new THREE.InstancedBufferAttribute(new Float32Array(DECAL_MAX * 3), 3);   // 圖樣 u、v、透明度
+const decalMat = new THREE.MeshLambertMaterial({ map: splatTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+decalMat.onBeforeCompile = s => {
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aSplat; varying float vFade;')
+    .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vMapUv * 0.5 + aSplat.xy; vFade = aSplat.z;');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;')
+    .replace('#include <map_fragment>', 'diffuseColor.a *= texture2D(map, vMapUv).a * vFade;');
+};
+const decalGeo = new THREE.PlaneGeometry(2, 2); decalGeo.setAttribute('aSplat', decalAttr);
+const decalMesh = new THREE.InstancedMesh(decalGeo, decalMat, DECAL_MAX);
+decalMesh.receiveShadow = true; decalMesh.renderOrder = 1;
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3(), AXIS_Z = new THREE.Vector3(0, 0, 1);
+for (const [mesh, n] of [[dotMesh, DOT_MAX], [decalMesh, DECAL_MAX]]) {
+  mesh.frustumCulled = false; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  _m.makeScale(0, 0, 0); for (let i = 0; i < n; i++) { mesh.setMatrixAt(i, _m); mesh.setColorAt(i, PCOL.r); }
+  scene.add(mesh);
+}
+dotMesh.count = 0; decalMesh.visible = false;
+
+function addDecal(p, n, c, r) {
+  let slot = null, oldest = null, live = 0;
+  for (const d of decals) {
+    if (!d.on) { slot ??= d; continue; }
+    if (!d.fadeAt) { live++; if (!oldest || d.born < oldest.born) oldest = d; }
+  }
+  if (live >= DECAL_SOFT && oldest) oldest.fadeAt = performance.now();        // 快滿了：最舊的先開始淡出
+  slot ??= decals.reduce((a, b) => (b.born < a.born ? b : a));                 // 真的滿了：直接回收最舊的那片
+  slot.on = true; slot.born = ++decalSeq; slot.at = performance.now(); slot.fadeAt = 0;
+  _q.setFromUnitVectors(AXIS_Z, n).multiply(_q2.setFromAxisAngle(AXIS_Z, rnd(0, 6.28)));
+  decalMesh.setMatrixAt(slot.i, _m.compose(_a.copy(p).addScaledVector(n, 0.02), _q, _s.set(r, r, 1)));
+  decalMesh.setColorAt(slot.i, PCOL[c]);
+  const k = Math.floor(Math.random() * 4); decalAttr.setXYZ(slot.i, (k % 2) * 0.5, (k >> 1) * 0.5, 0.95);
+  decalMesh.instanceMatrix.needsUpdate = decalMesh.instanceColor.needsUpdate = decalAttr.needsUpdate = true; decalMesh.visible = true;
+}
+function decalTick() {
+  if (!decalMesh.visible) return;
+  const now = performance.now(); let any = false;
+  for (const d of decals) {
+    if (!d.on) continue; any = true;
+    if (!d.fadeAt) { if (now - d.at > DECAL_LIFE * 1000) d.fadeAt = now; continue; }
+    const k = 1 - (now - d.fadeAt) / (DECAL_FADE * 1000);
+    decalAttr.setZ(d.i, Math.max(0, k) * 0.95); decalAttr.needsUpdate = true;
+    if (k <= 0) d.on = false;
+  }
+  decalMesh.visible = any;
+}
+/** 借一顆球：先找空的，沒有就拿最老的粒子，再沒有就放棄這顆 */
+function takeDot() { return dots.find(d => !d.on) ?? dots.filter(d => !d.ball).sort((a, b) => b.t - a.t)[0] ?? null; }
+function splash(p, c, n) {
+  for (let i = 0; i < n; i++) {
+    const d = takeDot(); if (!d) return;
+    d.on = true; d.ball = false; d.t = 0; d.life = rnd(0.45, 0.8); d.size = rnd(0.06, 0.13); d.c = c; d.p.copy(p);
+    d.v.set(rnd(-1, 1), rnd(0.2, 1.2), rnd(-1, 1)).normalize().multiplyScalar(rnd(2.5, 5.5));
+  }
+}
+
+/* ---------- 靜態場景清單＋落點預算 ---------- */
+const paintStatics = [], paintRay = new THREE.Raycaster();
+/** 開場時（角色還沒建立前）收集漆彈區附近的地板、牆、道具；太細的東西（擂台圍繩）讓漆彈穿過去 */
+function gatherPaintStatics() {
+  scene.updateMatrixWorld(true);
+  const Z = PAINT_ZONE, skip = new Set([ambulance, dotMesh, decalMesh, ...SANDBAGS.map(s => s.root), ...Object.values(RACK).map(r => r.holder)]), bb = new THREE.Box3(), size = new THREE.Vector3();
+  (function walk(o) {
+    if (skip.has(o) || !o.visible) return;
+    if (o.isMesh && !(o.material.transparent && o.material.opacity < 0.3)) {
+      bb.setFromObject(o, false);
+      if (bb.max.x > Z.x0 - 12 && bb.min.x < Z.x1 + 12 && bb.max.z > Z.z0 - 12 && bb.min.z < Z.z1 + 12) {
+        const mid = bb.getSize(size).toArray().sort((a, b) => a - b)[1];
+        if (mid > 0.3) { o.userData.paintR = mid / 2; paintStatics.push(o); }
+      }
+    }
+    o.children.forEach(walk);
+  })(scene);
+}
+function rayStatic(a, b) {                                                      // a→b 之間第一個碰到的靜態物
+  const len = _d.subVectors(b, a).length(); if (len < 1e-4) return null;
+  paintRay.set(a, _d.divideScalar(len)); paintRay.near = 0; paintRay.far = len;
+  return paintRay.intersectObjects(paintStatics, false)[0] ?? null;
+}
+const ballAt = (out, o, v, t) => out.set(o.x + v.x * t, o.y + v.y * t - PAINT_G * t * t / 2, o.z + v.z * t);
+/** 沿拋物線分段打射線，把落點、法線、時間寫進 d */
+function traceBall(d, chest) {
+  const land = (h, t) => {
+    d.hitT = t; d.hitP.copy(h.point);
+    d.hitN.copy(h.face.normal).transformDirection(h.object.matrixWorld); if (d.hitN.dot(_d) > 0) d.hitN.negate();
+    d.hitR = Math.min(1, h.object.userData.paintR);
+  };
+  if (chest) { const h = rayStatic(chest, d.p); if (h) return land(h, 0); }     // 槍口已經伸進牆裡
+  const step = 0.08; _a.copy(d.p);
+  for (let t = 0; t < PAINT_LIFE; t += step) {
+    ballAt(_b, d.p, d.v, t + step);
+    const h = rayStatic(_a, _b); if (h) return land(h, t + step * h.distance / _a.distanceTo(_b));
+    if (_b.y < 0) { const k = _a.y / (_a.y - _b.y); d.hitT = t + step * k; d.hitP.lerpVectors(_a, _b, k).setY(0.04); d.hitN.set(0, 1, 0); d.hitR = 1; return; }
+    _a.copy(_b);
+  }
+  d.hitT = Infinity;
+}
+
+/* ---------- 發射 ---------- */
+/** 從 o 打到 to 需要的初速（低彈道）；太遠就用 45 度盡量丟 */
+function aimVel(o, to, out) {
+  const dx = to.x - o.x, dz = to.z - o.z, d = Math.max(0.01, Math.hypot(dx, dz)), dy = to.y - o.y, v2 = PAINT_SPEED ** 2;
+  const q = v2 * v2 - PAINT_G * (PAINT_G * d * d + 2 * dy * v2), th = q < 0 ? Math.PI / 4 : Math.atan2(v2 - Math.sqrt(q), PAINT_G * d), h = Math.cos(th) * PAINT_SPEED;
+  return out.set(dx / d * h, Math.sin(th) * PAINT_SPEED, dz / d * h);
+}
+const paintOrigin = new THREE.Vector3(), originTmp = new THREE.Vector3(), chestTmp = new THREE.Vector3(), aimTmp = new THREE.Vector3(), velTmp = new THREE.Vector3();
+function launch(o, v, c, owner, key, mine, chest) {
+  const d = takeDot(); if (!d) return null;
+  Object.assign(d, { on: true, ball: true, t: 0, life: PAINT_LIFE, size: 0.15, c, owner, key, mine }); d.p.copy(o); d.v.copy(v);
+  d.o ??= new THREE.Vector3(); d.o.copy(o); traceBall(d, chest);
+  owner.recoilT = 0.16; if (owner.gun) tintGun(owner.gun, c);
+  if (dist2(pos, o.x, o.z) < 26) sfx.pew();
+  return d;
+}
+/** 所有打得到的目標；each(目標, x, 腳底 y, z, 半徑, 高度) 回傳 true 就停 */
+function eachTarget(owner, each) {
+  for (const [id, r] of remotes) if (r.ch !== owner && r.bench === -1 && each({ ch: r.ch, id }, r.pos.x, r.pos.y, r.pos.z, 0.55, 2.6)) return;
+  if (me !== owner && mode !== 'sleep' && each({ ch: me, id: NET.id }, pos.x, pos.y, pos.z, 0.55, 2.6)) return;
+  for (const b of bots) if (b.spot !== 'bench' && each({ ch: b.ch }, b.pos.x, b.pos.y, b.pos.z, 0.55, 2.6)) return;
+  for (const s of SANDBAGS) if (each({ sb: s }, s.x, ARENA_Y, s.z, 0.75, 2.8)) return;
+  const B = dodgeState.boss; if (B?.root.visible) each({ ch: B }, BOSS_POS.x, 0, BOSS_POS.z, 1.4, 6.6);
+}
+function targetAt(p, owner) {
+  let hit = null;
+  eachTarget(owner, (t, x, y, z, r, h) => { if (p.y > y && p.y < y + h && Math.hypot(p.x - x, p.z - z) < r + 0.12) { hit = t; return true; } });
+  return hit;
+}
+/** 滑鼠／手指位置 → 世界座標瞄準點（先看有沒有指到人，再看場景） */
+function pointAim(cx, cy, out) {
+  const nx = cx / innerWidth * 2 - 1, ny = 1 - cy / innerHeight * 2;
+  paintRay.setFromCamera({ x: nx, y: ny }, camera); paintRay.near = 2; paintRay.far = 80;
+  const ray = paintRay.ray, h = paintRay.intersectObjects(paintStatics, false)[0]; let best = h ? h.distance : 45;
+  ray.at(best, out);
+  eachTarget(me, (t, x, y, z, r, ht) => {
+    const c = _a.set(x, y + ht * 0.5, z), s = _b.subVectors(c, ray.origin).dot(ray.direction); if (s < 2 || s > best + 1) return;
+    ray.at(s, _b); if (Math.hypot(_b.x - x, _b.z - z) < r + 0.25 && _b.y > y - 0.2 && _b.y < y + ht + 0.2) { best = s; out.set(x, clamp(_b.y, y + 0.5, y + ht - 0.3), z); }
+  });
+  return out;
+}
+/** 空白鍵／射擊鈕：朝面前打，正前方 35 度內有人就自動瞄準 */
+function forwardAim(out) {
+  const fx = Math.sin(yaw), fz = Math.cos(yaw); let best = 20; out.set(pos.x + fx * 14, pos.y + 0.9, pos.z + fz * 14);
+  eachTarget(me, (t, x, y, z, r, h) => {
+    const dx = x - pos.x, dz = z - pos.z, d = Math.hypot(dx, dz);
+    if (d > 0.1 && d < best && (dx * fx + dz * fz) / d > 0.82) { best = d; out.set(x, y + h * 0.5, z); }
+  });
+  return out;
+}
+const gunAim = { yaw: 0, t: 0 };            // 開槍後短暫面向目標（可以邊跑邊側身射擊）
+const trigger = { on: false, mouse: false, x: 0, y: 0 };
+function firePaint(target) {
+  if (!hasGun() || mode !== 'walk' || mini || riding || punchCd > 0 || me.drinkT > 0 || st.dressing || !me.muzzle) return;
+  punchCd = WEAPON.paint.cd;
+  if (dist2(pos, target.x, target.z) > 0.6) yaw = Math.atan2(target.x - pos.x, target.z - pos.z);
+  gunAim.yaw = yaw; gunAim.t = 0.35;
+  me.root.rotation.y = yaw; me.recoilT = 0; gunPose(me, 0); me.muzzle.getWorldPosition(paintOrigin);
+  chestTmp.set(pos.x, paintOrigin.y, pos.z);
+  if (dist2(pos, target.x, target.z) < 2) aimTmp.set(pos.x + Math.sin(yaw) * 6, target.y, pos.z + Math.cos(yaw) * 6); else aimTmp.copy(target);
+  aimVel(paintOrigin, aimTmp, velTmp);
+  const n = ++paintShot, d = launch(paintOrigin, velTmp, paintColor, me, `me:${n}`, true, chestTmp); if (!d) return;
+  NET.send('fire_paintball', { n, c: paintColor, o: paintOrigin.toArray(), v: velTmp.toArray() });
+  for (let k = 0.2; k < 1; k += 0.2) {                                         // 貼臉射：目標比槍口還近
+    const t = targetAt(_b.lerpVectors(chestTmp, paintOrigin, k), me); if (t) { d.p.copy(_b); ballHit(d, t); return; }
+  }
+}
+/** 漆彈打到角色或沙包 */
+function ballHit(d, t) {
+  d.on = false;
+  if (t.id && t.id !== 'me') {                                                 // 真人：射的人回報，其他人等伺服器的 hit_player
+    if (!d.mine) return;
+    NET.send('hit_player', { n: +d.key.slice(3), to: t.id });
+    paintHit(t.ch, d.c, d.p); return;
+  }
+  if (t.ch === me) { paintHit(me, d.c, d.p); return; }
+  if (t.sb) { const s = t.sb; dyeBag(s, d.c); s.vel.x += d.v.x * 0.08; s.vel.y += d.v.z * 0.08; splash(d.p, d.c, 6); if (dist2(pos, s.x, s.z) < 24) sfx.splat(); }
+  else paintHit(t.ch, d.c, d.p);
+  if (d.mine && !NET.joined) { paintScore[d.c]++; paintHud(); }                // 單機：打 NPC、沙包也計分
+}
+function paintHit(ch, c, p) {
+  splash(p, c, 5 + Math.floor(Math.random() * 4)); dye(ch, c);
+  if (dist2(pos, p.x, p.z) < 24) sfx.splat();
+}
+
+/* ---------- 染色：換成染過色的複製材質，5 秒後換回原本的（不動到原材質） ---------- */
+const TAG_MAT = Object.fromEntries(['r', 'g'].map(c => { const s = textSprite(PAINT[c].word, { fg: '#fff', bg: c === 'r' ? 'rgba(168,16,60,.92)' : 'rgba(12,110,50,.92)', size: 46, scale: 0.014 }); return [c, s]; }));
+function paintTag(parent, old, c, y) { old?.parent?.remove(old); const s = new THREE.Sprite(TAG_MAT[c].material); s.scale.copy(TAG_MAT[c].scale); s.renderOrder = 12; s.position.y = y; parent.add(s); return s; }
+function dyeOn(ch, c) {
+  const made = new Map(); ch.dyed = { c, list: [], made };
+  (function walk(o) {
+    if (o === ch.weapon || o === ch.paper || o === ch.cardboard) return;
+    if (o.isMesh && o.material.color) {
+      let m = made.get(o.material);
+      if (!m) { m = o.material.clone(); m.userData = {}; m.color.lerp(PCOL[c], 0.72); if (m.emissive) { m.emissive.copy(PCOL[c]); m.emissiveIntensity = 0.28; } made.set(o.material, m); }
+      ch.dyed.list.push([o, o.material]); o.material = m;
+    }
+    o.children.forEach(walk);
+  })(ch.pose);
+}
+/** 還原本來的材質；有染色就回傳顏色（換裝時用來重新上色） */
+function dyeOff(ch) {
+  const D = ch.dyed; if (!D) return null; ch.dyed = null;
+  for (const [o, m] of D.list) o.material = m;
+  for (const m of D.made.values()) m.dispose();
+  return D.c;
+}
+function dye(ch, c) {
+  ch.dyeT = DYE_SEC;
+  ch.dyeTag = paintTag(ch.root, ch.dyeTag, c, ch.topY + 0.6);
+  if (ch.zapT > 0 || ch.dyed?.c === c) return;                                 // 焦黑中只掛文字
+  dyeOff(ch); dyeOn(ch, c);
+}
+function dyeBag(s, c) { s.baseColor ??= s.mat.color.clone(); s.dyeT = DYE_SEC; s.mat.color.copy(s.baseColor).lerp(PCOL[c], 0.75); s.dyeTag = paintTag(s.root, s.dyeTag, c, 3.95); }
+/** 每幀（animChar 會呼叫）：染色倒數、持槍姿勢 */
+function paintChar(ch, dt) {
+  if (ch.dyeT > 0 && (ch.dyeT -= dt) <= 0) { dyeOff(ch); ch.dyeTag?.parent?.remove(ch.dyeTag); ch.dyeTag = null; }
+}
+function gunPose(ch, dt) {
+  ch.recoilT = Math.max(0, (ch.recoilT ?? 0) - dt); const k = ch.recoilT / 0.16;
+  ch.armR.rotation.set(-Math.PI / 2 - k * 0.22, 0, 0); ch.armL.rotation.set(-1.25, 0, 0.5);
+  ch.weapon.position.y = -(ch.armLen + 0.1) + k * 0.14;                        // 槍身往後縮一下
+}
+
+/* ---------- 每幀更新 ---------- */
+function paintTick(dt) {
+  gunAim.t -= dt;
+  if (trigger.on) firePaint(trigger.mouse ? pointAim(trigger.x, trigger.y, originTmp) : forwardAim(originTmp));
+  let n = 0;
+  for (const d of dots) {
+    if (!d.on) continue;
+    const t0 = d.t; d.t += dt;
+    if (d.ball) {
+      const t1 = Math.min(d.t, d.hitT), sub = Math.max(1, Math.ceil((t1 - t0) * PAINT_SPEED / 0.35));
+      for (let i = 1; i <= sub && d.on; i++) { ballAt(d.p, d.o, d.v, t0 + (t1 - t0) * i / sub); const t = targetAt(d.p, d.owner); if (t) ballHit(d, t); }
+      if (d.on && d.t >= d.hitT) {
+        d.on = false; addDecal(d.hitP, d.hitN, d.c, Math.min(d.hitR, rnd(0.55, 0.9))); splash(d.hitP, d.c, 3);
+        if (dist2(pos, d.hitP.x, d.hitP.z) < 18) sfx.splat();
+      }
+    } else { d.v.y -= PAINT_G * dt; d.p.addScaledVector(d.v, dt); if (d.p.y < 0.05) { d.p.y = 0.05; d.v.set(0, 0, 0); } }
+    if (d.t > d.life) d.on = false;
+    if (!d.on) continue;
+    const s = d.ball ? d.size : d.size * (1 - d.t / d.life);
+    _m.makeScale(s, s, s).setPosition(d.p); dotMesh.setMatrixAt(n, _m); dotMesh.setColorAt(n, PCOL[d.c]); n++;
+  }
+  if (n || dotMesh.count) dotMesh.instanceMatrix.needsUpdate = dotMesh.instanceColor.needsUpdate = true;
+  dotMesh.count = n;
+  decalTick();
+  for (const s of SANDBAGS) if (s.dyeT > 0 && (s.dyeT -= dt) <= 0) { s.mat.color.copy(s.baseColor); s.dyeTag?.parent?.remove(s.dyeTag); s.dyeTag = null; }
+}
+
+/* ---------- 計分條、換色、連線事件 ---------- */
+function paintHud() {
+  const { r, g } = paintScore, sum = r + g;
+  $('phR').textContent = `多 ${r}`; $('phG').textContent = `${g} 空`; $('phBar').style.width = (sum ? r / sum * 100 : 50) + '%';
+  $('phSolo').classList.toggle('hidden', NET.joined);
+  document.querySelectorAll('[data-paint]').forEach(b => { const on = b.dataset.paint === paintColor; b.setAttribute('aria-pressed', on); b.style.outline = on ? '2px solid #fff' : ''; b.style.opacity = on ? 1 : 0.55; });
+}
+function setPaint(c) { paintColor = c; if (me.gun) tintGun(me.gun, c); paintHud(); }
+function toggleGun() {
+  if (hasGun()) { dropWeapon('收起漆彈槍'); return; }
+  if (!inPaint(pos)) { toast('漆彈槍只能在競技場和睡公園區使用'); return; }
+  if (riding) { toast('先下車再拿漆彈槍'); return; }
+  takeWeapon('paint');
+}
+function onFire(d) {
+  const r = remotes.get(d?.id); if (!r || !PAINT[d.c] || !Array.isArray(d.o) || !Array.isArray(d.v)) return;
+  launch(originTmp.fromArray(d.o), velTmp.fromArray(d.v), d.c, r.ch, `${d.id}:${d.n}`, false, null);
+}
+function onPaintHit(d) {
+  if (!d || !PAINT[d.c]) return;
+  if (d.score) { Object.assign(paintScore, d.score); paintHud(); }
+  if (d.from === NET.id) return;                                               // 自己射中的當下就演過了
+  const b = dots.find(x => x.on && x.ball && x.key === `${d.from}:${d.n}`); if (b) b.on = false;
+  const ch = chOf(d.to); if (ch) paintHit(ch, d.c, aimTmp.copy(ch.root.position).setY(ch.root.position.y + 1.5));
+}
+document.querySelectorAll('[data-paint]').forEach(b => b.addEventListener('click', () => { setPaint(b.dataset.paint); b.blur(); }));
+$('bGun').addEventListener('click', e => { toggleGun(); e.currentTarget.blur(); });
+
+/* ===================================================================
  * 9. 煙霧粒子（跌停冒煙）
  * =================================================================== */
 const fx = [];
@@ -2514,10 +2863,11 @@ function setBody(ch, a) {
 }
 /** 一次套用全部外觀：上衣款式、頭飾、手持道具、稱號＋暱稱 */
 function dressChar(ch, o, me) {
-  const a = normAvatar(o);
+  const a = normAvatar(o), dyed = dyeOff(ch);                                  // 染色中換裝：先還原、換好再染回去
   setBody(ch, a);
   if (a.type === 'animal') { clearGroup(ch.outfit); } else setOutfit(ch, a.shirt, a.style, a.print);   // 動物穿自己的毛皮，不套服裝
   setHat(ch, a.hat); setProp(ch, a.prop); setName(ch, a.name, me, a.title);
+  if (dyed) dyeOn(ch, dyed);
 }
 /** 清空群組並釋放幾何與貼圖（共用材質除外） */
 function clearGroup(g) {
@@ -2715,7 +3065,8 @@ function animChar(ch, dt, moving) {
   } else { ch.armL.rotation.x = -a * 0.8; ch.armR.rotation.x = a * 0.8; ch.armR.rotation.z = 0; }
   if (ch.tail) ch.tail.rotation.y = Math.sin(performance.now() * 0.001 * ch.tailWag) * (moving ? 0.7 : 0.4);   // 黃金獵犬搖尾巴
   if (ch.weaponId === 'saw') ch.weapon.position.x = Math.sin(performance.now() * 0.09) * 0.02;   // 電鋸微震
-  vices(ch, dt); kusoChar(ch, dt);
+  if (ch.gun && !ch.car && ch.pose.rotation.x === 0) gunPose(ch, dt);
+  vices(ch, dt); kusoChar(ch, dt); paintChar(ch, dt);
   const R = ch.root.position;
   if (ch.car) {                    // 坐在超跑裡：腿往前伸、雙手握方向盤；開動時車尾噴排氣
     ch.legL.rotation.x = ch.legR.rotation.x = -1.45; ch.pose.position.y = -0.3;
@@ -2781,6 +3132,8 @@ const sfx = {
   msg() { tone(700, 0.05, 'triangle', 0.03); },
   clang() { tone(900, 0.18, 'square', 0.05, 600); setTimeout(() => tone(1300, 0.12, 'square', 0.03, 900), 40); },
   buzz() { tone(95, 0.45, 'sawtooth', 0.05, 120); },
+  pew() { tone(620, 0.09, 'square', 0.03, 160); },
+  splat() { tone(260, 0.13, 'sine', 0.08, 60); },
   thud() { tone(90, 0.35, 'sine', 0.12, 40); },
   cash() { [1320, 1760].forEach((f, i) => setTimeout(() => tone(f, 0.12, 'triangle', 0.05), i * 90)); },
   vroom() { tone(70, 0.6, 'sawtooth', 0.06, 180); },
@@ -2930,7 +3283,7 @@ function findAction() {
   if (mode === 'box') return { t: '躲在豪宅紙箱裡，今晚睡豪宅（E 或移動鍵 出來）', f: leaveBox };
   if (mode === 'leek') return { t: '被綠棒砸成韭菜，蹦跳中…' };
   if (boxState.on) for (const b of boxState.list) if (b.fall <= 0 && dist2(pos, b.x, b.z) < 2.4)
-    return b.owner ? { t: `${b.name} 佔走了！Space 把人撞飛搶過來` } : { t: 'E 鑽進豪宅紙箱', f: () => claimBox(b.j) };
+    return b.owner ? { t: `${b.name} 佔走了！${hasGun() ? '先收起漆彈槍，再揮拳' : 'Space '}把人撞飛搶過來` } : { t: 'E 鑽進豪宅紙箱', f: () => claimBox(b.j) };
   if (dist2(pos, clawSpot.x, clawSpot.z) < 2.4) return { t: 'E 玩套牢保夾機（一次 10 元）', f: () => openMini(clawGame) };
   if (dist2(pos, FIST.x, FIST.z) < 2.8) return { t: 'E 坐下來划酒拳', f: () => openMini(fistGame) };
   if (dist2(pos, DODGE_SIGN.x, DODGE_SIGN.z) < 2.4) return dodgeState.on ? { t: '外資正在倒貨！進睡公園區閃綠棒' } : { t: 'E 挑釁外資（叫外資大戶出來倒貨）', f: () => summon('dodge') };
@@ -2945,14 +3298,18 @@ function findAction() {
   if (dist2(pos, STAND.x, STAND.z) < 3.8) return { t: 'E 領一份報紙（免費）', f: takePaper };
   for (const b of BENCHES) if (dist2(pos, b.x, b.z) < 2.3)
     return b.occ ? { t: `${b.occ} 在睡這張，E 改睡旁邊地上`, f: sleepGround } : { t: 'E 躺平睡公園', f: () => sleepOn(b) };
+  if (dist2(pos, PAINT_STAND.x, PAINT_STAND.z + 0.6) < 2.4) return hasGun() ? { t: 'E 歸還漆彈槍', f: toggleGun } : { t: 'E 領漆彈槍（多空對決）', f: toggleGun };
+  if (hasGun() && !inArena(pos)) return { t: gunHint() };
   if (inPark(pos)) return { t: 'E 鋪紙箱睡地上', f: sleepGround };
   if (nearHall(pos)) return { t: '里民活動中心：Enter 打開聊天室' };
   if (inArena(pos)) {
     for (const w of WEAPONS) { const r = RACK[w.id]; if (dist2(pos, r.x, r.z) < 1.9) return held === w.id ? { t: `E 放回 ${w.name}`, f: dropWeapon } : r.holder.visible ? { t: `E ${held ? '換成' : '拿起'} ${w.name}`, f: () => takeWeapon(w.id) } : null; }
+    if (hasGun()) return { t: gunHint() };
     return { t: held ? `Space 用 ${WEAPON[held].name} 痛扁外資主力` : 'Space 揮拳揍沙包' };
   }
   return null;
 }
+const gunHint = () => document.body.classList.contains('coarse') ? '點畫面或按「射擊」發射漆彈' : '左鍵／Space 射漆彈｜Q 換色｜右鍵拖曳轉鏡頭｜G 收槍';
 let action = null;
 const doAction = () => { action = findAction(); action?.f?.(); };
 function takePaper() { st.papers++; sfx.paper(); toast(`領到報紙！目前 ${st.papers} 份`); updateStatusBar(); }
@@ -2991,6 +3348,7 @@ function wake() {
 let punchCd = 0;
 function punch() {
   if (mode !== 'walk' || punchCd > 0 || riding || me.drinkT > 0) return;
+  if (hasGun()) { firePaint(forwardAim(originTmp)); return; }
   const w = startAttack(me, held); punchCd = w?.cd ?? 0.4; sfx.swing();
   const drunk = me.drunkT > 0;
   if (!NET.send('punch', { drunk })) localShove();      // 伺服器廣播動作並判定有沒有打到其他玩家（單機：撞 NPC 出紙箱）
@@ -3034,16 +3392,31 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyR') { setRich(!st.rich); return; }
   if (e.code === 'KeyB') { smokeNow(); return; }
   if (e.code === 'KeyN') { drinkNow(); return; }
-  if (/^Digit[1-5]$/.test(e.code)) { takeWeapon(WEAPONS[+e.code.slice(5) - 1].id); return; }
+  if (/^Digit[1-6]$/.test(e.code)) { takeWeapon(WEAPONS[+e.code.slice(5) - 1].id); return; }
+  if (e.code === 'KeyG') { toggleGun(); return; }
+  if (e.code === 'KeyQ' && hasGun()) { setPaint(paintColor === 'r' ? 'g' : 'r'); return; }
   if (e.code === 'KeyF') { sausageGame.flip(true); return; }
   if (MOVE_KEYS.includes(e.code)) { if (mode === 'sleep') wake(); if (mode === 'box') leaveBox(); e.preventDefault(); }
   keys.add(e.code);
 });
 addEventListener('keyup', e => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
+addEventListener('blur', () => { keys.clear(); trigger.on = false; });
 let drag = null;
 const touches = new Map(); let pinch = 0;
+// 拿漆彈槍時：滑鼠左鍵射向游標（按住連射）、右鍵拖曳轉鏡頭；手機輕點畫面射向那一點、拖曳照樣轉鏡頭
+let tap = null;
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('pointermove', e => { trigger.x = e.clientX; trigger.y = e.clientY; });
+addEventListener('pointerup', () => { trigger.on = false; }); addEventListener('pointercancel', () => { trigger.on = false; });
+canvas.addEventListener('pointerup', e => {
+  if (tap?.id === e.pointerId && hasGun() && performance.now() - tap.t < 300 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10) firePaint(pointAim(e.clientX, e.clientY, originTmp));
+  tap = null;
+});
 canvas.addEventListener('pointerdown', e => {
+  if (hasGun() && st.entered && !st.dressing) {
+    if (e.pointerType === 'mouse' && e.button === 0) { Object.assign(trigger, { on: true, mouse: true, x: e.clientX, y: e.clientY }); $('msg').blur(); return; }
+    if (e.pointerType !== 'mouse') tap = touches.size ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+  }
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); drag = null; }
   else drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
@@ -3069,7 +3442,8 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam
   j.addEventListener('pointermove', e => e.pointerId === id && mv(e));
   const end = () => { id = null; joy.x = joy.y = 0; k.style.transform = ''; };
   j.addEventListener('pointerup', end); j.addEventListener('pointercancel', end);
-  $('tE').addEventListener('click', doAction); $('tP').addEventListener('click', punch);
+  $('tE').addEventListener('click', doAction); $('tP').addEventListener('click', () => { if (!hasGun()) punch(); });
+  $('tP').addEventListener('pointerdown', () => { if (hasGun()) { trigger.mouse = false; trigger.on = true; } });    // 按住連射
 }
 
 /* ===================================================================
@@ -3130,7 +3504,7 @@ $('bDress').addEventListener('click', () => {
 });
 $('go').addEventListener('click', () => {
   $('mk').style.display = 'none';
-  if (st.dressing) { st.dressing = false; NET.send('look', { ...st.avatar }); return; }
+  if (st.dressing) { st.dressing = false; if (held) setWeapon(me, held); NET.send('look', { ...st.avatar }); return; }
   if (!st.entered) {
     st.entered = true; pos.set(0, 0, 12); $('side').classList.remove('hidden'); setMood(mood);
     sys(`歡迎 ${st.avatar.name} 進入台股大公園！`);
@@ -3168,6 +3542,7 @@ function loop() {
     if (me.drunkT > 0) { const a = Math.sin(now * 2.3) * 0.5, c = Math.cos(a), s2 = Math.sin(a); [vx, vz] = [vx * c - vz * s2, vx * s2 + vz * c]; }   // 微醺走路歪歪的
     pos.x += vx * sp * dt; pos.z += vz * sp * dt; yaw = Math.atan2(vx, vz);
   }
+  if (gunAim.t > 0 && hasGun()) yaw = gunAim.yaw;
   if (!st.entered || st.dressing) {  // 建立角色／換裝中：原地慢慢自轉給你看
     me.root.position.copy(pos); me.root.rotation.y += dt * 0.6;
   } else if (mode === 'walk') {
@@ -3213,7 +3588,7 @@ function loop() {
   for (const s of STOCKS_DATA) s.anim?.(dt, now);
   // --- 跌停大樓冒煙 ---
   for (const s of STOCKS_DATA) if (s.pct <= -9.5 || (mood === 'bear' && s.pct <= -5)) { s.smokeT -= dt; if (s.smokeT <= 0) { s.smokeT = 0.45; smoke(s.x, s.top + 0.5, s.z, mood === 'bear' ? 0x222222 : 0x8a8a8a); } }
-  moodTick(dt, now); kusoTick(dt); park2Tick(dt);
+  moodTick(dt, now); kusoTick(dt); park2Tick(dt); paintTick(dt);
   for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; f.t += dt; f.up(dt); if (f.t >= f.life) { scene.remove(f.o); f.o.material.dispose(); fx.splice(i, 1); } }
 
   // --- 第三人稱鏡頭（斜後方跟隨） ---
@@ -3236,9 +3611,13 @@ function loop() {
   // --- UI 更新 ---
   uiT -= dt;
   if (uiT <= 0) {
-    if (held && !inArena(pos)) dropWeapon('武器放回擂台了');
+    if (held && !(hasGun() ? inPaint : inArena)(pos)) dropWeapon(hasGun() ? '離開漆彈區，漆彈槍自動歸還' : '武器放回擂台了');
+    if (hasGun() && riding) dropWeapon('開車不能拿漆彈槍');
+    $('paintHud').classList.toggle('hidden', !(st.entered && inPaint(pos))); $('phPick').classList.toggle('hidden', !hasGun()); $('phPick').classList.toggle('flex', hasGun());
+    const tp = hasGun() ? '射擊' : '揮拳'; if ($('tP').textContent !== tp) $('tP').textContent = tp;
+    canvas.style.cursor = hasGun() ? 'crosshair' : '';
     if (riding && inArena(pos)) { toggleCar(false); paintRichBtns(); toast('擂台禁止開車，自動下車！'); }
-    $('arenaTip').classList.toggle('hidden', !(st.entered && inArena(pos)));
+    $('arenaTip').classList.toggle('hidden', !(st.entered && inArena(pos) && !hasGun()));
   }
   if (uiT <= 0) { uiT = 0.25; action = findAction(); $('hint').textContent = st.entered ? (action?.t || '') : ''; updateStatusBar(); }
   // --- 其他玩家：往伺服器給的位置平滑移動 ---
@@ -3307,6 +3686,7 @@ function netConnect() {
   });
   sock.on('weapon', d => { const r = remotes.get(d?.id); if (r) { r.weapon = WEAPON[d.w] ? d.w : null; setWeapon(r.ch, r.weapon); } });
   sock.on('hit', onHit);
+  sock.on('fire_paintball', onFire); sock.on('hit_player', onPaintHit);   // 漆彈：別人開槍／有人被打中＋最新比分
   sock.on('dodge', onDodge); sock.on('boxes', onBoxes); sock.on('fist', d => fistGame.onNet(d));
   sock.on('stocks', applyMarket);
 }
@@ -3317,6 +3697,8 @@ function tryJoin() {
     if (!res?.ok) { toast(res?.reason === 'full' ? '伺服器客滿，先用單機模式' : '加入失敗，先用單機模式'); return; }
     NET.joined = true; NET.id = res.id; document.dispatchEvent(new Event('parknet'));
     if (riding || st.rich) setTimeout(sendFlags, 300);
+    Object.assign(paintScore, res.paint ?? { r: 0, g: 0 }); paintHud();
+    if (held) { NET.send('move', { x: pos.x, y: pos.y, z: pos.z, yaw }); NET.send('weapon', { w: held }); }   // 斷線重連：把手上的武器補報給伺服器
     if (mode === 'sleep') wake();
     clearRemotes(); res.players.forEach(addRemote);
     onBenches(res.benches);
@@ -3411,6 +3793,7 @@ function start(data) {
   if (data?.avatar) Object.assign(st.avatar, normAvatar({ ...st.avatar, ...data.avatar }));
   if (typeof data?.papers === 'number') st.papers = data.papers;
   $('nick').value = st.avatar.name;
+  gatherPaintStatics(); paintHud();
   me = makeChar({ ...st.avatar, me: true });
   me.root.position.copy(pos); me.root.rotation.y = yaw;
   applyAvatar();

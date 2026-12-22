@@ -64,8 +64,11 @@ Railway、Fly.io 也一樣：工作目錄設 `stock-city/server`、啟動 `npm s
 | | `chat` | 文字（50 字內、0.6 秒 1 則） |
 | | `bench` | 長椅編號、躺下／起身（伺服器決定誰先搶到） |
 | | `punch` | 出拳 |
+| | `fire_paintball` | 漆彈發射 `{n 序號, c 顏色 r/g, o 起點, v 速度}`；伺服器限流、檢查後轉給 70 公尺內的人 |
+| | `hit_player` | 漆彈命中回報 `{n, to}`；伺服器核對彈道後才計分 |
 | 伺服器 → 前端 | `state` | 全體位置（每 0.1 秒） |
 | | `player`／`leave` | 有人進來／離開 |
+| | `fire_paintball`／`hit_player` | 別人開槍／有人被打中＋最新比分 `score {r 多, g 空}` |
 | | `chat`／`benches`／`punch`／`hit`／`stocks` | 聊天、長椅佔用、出拳動作、被打中、行情 |
 
 ## 目前還沒做

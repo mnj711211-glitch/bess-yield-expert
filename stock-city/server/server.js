@@ -38,7 +38,9 @@ const HAIRS = { m: ['short', 'buzz', 'side'], f: ['pony', 'bob', 'long'] };
 const TITLES = ['少年股神', '公園首席', '信仰無價', '當沖賭徒', '無情韭菜', '救護車 VIP'];
 const oneOf = (list, v, d) => (list.includes(v) ? v : d);
 // 擂台武器：攻擊距離、打到玩家的傷害字（要和前端 WEAPONS 一致）
-const WEAPONS = { chair: [2.7, '-1888'], saw: [2.6, '-299'], hammer: [2.8, '-3000'], bottle: [2.3, '-1200'], stool: [2.4, '-9999'] };
+const WEAPONS = { chair: [2.7, '-1888'], saw: [2.6, '-299'], hammer: [2.8, '-3000'], bottle: [2.3, '-1200'], stool: [2.4, '-9999'], paint: [0, '0'] };
+// 漆彈：可用範圍（競技場＋公園＋中間走道）、初速、重力要和前端 8e 節一致
+const PAINT_ZONE = { x0: 19, x1: 49, z0: -27, z1: 25 }, PAINT_SPEED = 24, PAINT_G = 14, PAINT_LIFE = 3;
 const BOT_NAMES = ['套牢阿伯', '台積電少年', '韭菜王', '當沖小妹', '存股阿姨'];
 const BOT_LINES = [
   '早知道不追高了', '長椅還有空位嗎？我帶好紙箱了', '有人要來競技場單挑主力嗎？',
@@ -73,6 +75,7 @@ const r2 = v => Math.round(v * 100) / 100;
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const inPark = p => Math.abs(p.x - PARK.x) < PARK.w / 2 && Math.abs(p.z - PARK.z) < PARK.d / 2;
 const inArena = p => Math.abs(p.x - ARENA.x) < ARENA.h && Math.abs(p.z - ARENA.z) < ARENA.h;
+const inPaint = (p, m = 2) => p.x > PAINT_ZONE.x0 - m && p.x < PAINT_ZONE.x1 + m && p.z > PAINT_ZONE.z0 - m && p.z < PAINT_ZONE.z1 + m;   // m：容許位置延遲
 const pctTxt = v => (v > 0 ? '▲' : v < 0 ? '▼' : '') + Math.abs(v).toFixed(2) + '%';
 
 /** 外觀設定（avatarConfig）：全部白名單檢查 */
@@ -101,6 +104,8 @@ function freeBench(p) {
   p.bench = -1;                              // -1 站著、-2 睡地上、0 以上為長椅編號
 }
 
+const paintScore = { r: 0, g: 0 };           // 漆彈命中：r 多（紅）、g 空（綠）
+
 /* ---------- 里民活動中心聊天 ---------- */
 // 歷史只留真人發言與重要系統訊息（機器人閒聊、進出通知不佔位），後來進來的人看得到
 const history = [];
@@ -124,7 +129,7 @@ io.on('connection', sock => {
       x: 0, y: 0, z: 12, yaw: Math.PI, bench: -1, weapon: null, car: false, rich: false,
     };
     players.set(sock.id, p);
-    ack({ ok: true, id: sock.id, players: [...players.values()].map(pub), benches: benchNames(), stocks: market, history, evt: evtSnapshot() });
+    ack({ ok: true, id: sock.id, players: [...players.values()].map(pub), benches: benchNames(), stocks: market, history, evt: evtSnapshot(), paint: paintScore });
     sock.broadcast.emit('player', pub(p));
     sysMsg(`${p.name} 進入台股大公園`, false);
   });
@@ -227,14 +232,14 @@ io.on('connection', sock => {
   // 換武器：只能在擂台裡拿，廣播給大家看
   sock.on('weapon', d => {
     if (!p) return;
-    const w = WEAPONS[d?.w] && inArena(p) ? d.w : null;
+    const w = Object.hasOwn(WEAPONS, d?.w ?? '') && (d.w === 'paint' ? inPaint(p) : inArena(p)) ? d.w : null;
     if (w === p.weapon) return;
     p.weapon = w; sock.broadcast.emit('weapon', { id: p.id, w });
   });
 
   // 出拳／武器攻擊：廣播動作；在競技場裡打到別人就送 hit（睡覺中的不能打也不會被打）
   sock.on('punch', d => {
-    if (!p || p.bench !== -1) return;
+    if (!p || p.bench !== -1 || p.weapon === 'paint') return;
     const now = Date.now(); if (now - lastPunch < 220) return; lastPunch = now;
     if (p.weapon && !inArena(p)) { p.weapon = null; io.emit('weapon', { id: p.id, w: null }); }
     const drunk = !!d?.drunk;
@@ -250,6 +255,34 @@ io.on('connection', sock => {
       if (dist > 0.01 && dist < range && (dx * fx + dz * fz) / dist > 0.25)
         io.emit('hit', { from: p.id, to: q.id, dx: r2(dx / dist), dz: r2(dz / dist), w: p.weapon, dmg });
     }
+  });
+
+  // 🔫 漆彈：發射（廣播起點、速度、顏色給附近的人，各自在自己畫面上算拋物線）
+  const shots = new Map(); let ammo = 5, ammoT = Date.now();                 // ammo：每秒回 4.5 發、最多存 5 發，防連點外掛
+  sock.on('fire_paintball', d => {
+    if (!p || p.weapon !== 'paint' || p.bench !== -1 || p.car || !inPaint(p)) return;
+    const now = Date.now(); ammo = Math.min(5, ammo + (now - ammoT) / 1000 * 4.5); ammoT = now; if (ammo < 1) return;
+    const vec = a => (Array.isArray(a) && a.length === 3 && a.every(Number.isFinite) ? a : null);
+    const o = vec(d?.o), v = vec(d?.v), n = d?.n; if (!o || !v || !Number.isInteger(n) || shots.has(n)) return;
+    const len = Math.hypot(...v); if (len < 1 || Math.hypot(o[0] - p.x, o[2] - p.z) > 4 || o[1] < 0 || o[1] > 5) return;
+    ammo--;
+    const shot = { t: now, c: d.c === 'g' ? 'g' : 'r', o: o.map(r2), v: v.map(x => r2(x / len * PAINT_SPEED)), used: false };   // 初速由伺服器統一
+    shots.set(n, shot); for (const [k, s] of shots) if (now - s.t > (PAINT_LIFE + 1) * 1000) shots.delete(k);
+    const near = [...players.values()].filter(q => q !== p && Math.hypot(q.x - p.x, q.z - p.z) < 70).map(q => q.id);
+    if (near.length) io.to(near).emit('fire_paintball', { id: p.id, n, c: shot.c, o: shot.o, v: shot.v });
+  });
+  // 打中玩家：射的人回報，伺服器確認那一發的彈道真的有經過對方身邊才算分
+  sock.on('hit_player', d => {
+    const s = shots.get(d?.n), q = players.get(d?.to);
+    if (!p || !s || s.used || !q || q === p || q.bench !== -1 || !inPaint(q)) return;
+    const age = Math.min(PAINT_LIFE, (Date.now() - s.t) / 1000 + 0.3); let ok = false;
+    for (let t = 0; t <= age && !ok; t += 0.04) {
+      const y = s.o[1] + s.v[1] * t - PAINT_G * t * t / 2 - q.y;
+      ok = y > -1 && y < 4 && Math.hypot(s.o[0] + s.v[0] * t - q.x, s.o[2] + s.v[2] * t - q.z) < 2.5;
+    }
+    if (!ok) return;
+    s.used = true; paintScore[s.c]++;
+    io.emit('hit_player', { from: p.id, to: q.id, n: d.n, c: s.c, score: paintScore });
   });
 
   // 公園活動：看板呼叫
@@ -347,6 +380,7 @@ io.on('connection', sock => {
     if (evt?.kind === 'box') { const j = evt.boxes.findIndex(b => b.owner === p.id); if (j >= 0) freeBox(evt, j); }
     const hadBench = p.bench >= 0;
     freeBench(p); players.delete(p.id);
+    if (!players.size) paintScore.r = paintScore.g = 0;                      // 人都走光就重新計分
     io.emit('leave', { id: p.id });
     if (hadBench) io.emit('benches', benchNames());
     sysMsg(`${p.name} 離開了`, false);
