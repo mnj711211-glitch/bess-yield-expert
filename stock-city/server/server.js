@@ -254,7 +254,7 @@ io.on('connection', sock => {
       }[kind];
       sysMsg(text, kind === 'bless' || kind === 'zap' || kind === 'flip');
     }
-    if (kind === 'shrimp') sysMsg(`[釣蝦] ${p.name} 在阿榮釣蝦場釣到黃金大蝦王！`);
+    if (kind === 'shrimp') sysMsg(`[釣蝦] ${p.name} 在阿榮釣蝦場釣到${d.gem ? '藍寶石' : '黃金'}大蝦王！`);
     if (kind === 'ski') {
       const m = Math.floor(num(d?.m, 0, 99999, 0)), bonus = Math.floor(num(d?.bonus, 0, 999999, 0));
       if (m >= 300) sysMsg(`[滑雪] ${p.name} 在北海道滑了 ${m} 公尺，領到旅遊獎金 ${bonus} 元！`);

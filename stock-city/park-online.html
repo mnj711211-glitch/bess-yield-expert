@@ -50,7 +50,7 @@
   .coarse #mk .p-5{padding:12px 14px 6px}
   .coarse #mini{padding:4px}
   .coarse #mini > div{padding:8px}
-  .coarse #miniCv{width:auto;height:auto;max-width:100%;max-height:calc(100dvh - 130px);margin:0 auto;display:block}
+  .coarse #miniCv{width:min(100%,calc((100dvh - 130px) * 1.636));height:auto;margin:0 auto;display:block}
   .coarse #miniHelp{font-size:12px;line-height:1.45;flex-basis:100%;min-width:0}   /* 手機直式：說明自己一整行，按鈕排到下面 */
   .coarse #miniAct,.coarse #miniPad{margin-left:auto}
   .coarse #mini > div{max-height:100dvh;overflow:auto}
@@ -64,7 +64,7 @@
     /* 橫向：遊戲畫面在左，說明＋按鈕直排在右邊，不會被擠出螢幕 */
     .coarse #mini > div{display:grid;grid-template-columns:auto minmax(170px,230px);column-gap:10px;align-items:start;width:auto;max-width:calc(100vw - 8px)}
     .coarse #mini > div > :first-child{grid-column:1 / -1}
-    .coarse #miniCv{max-height:calc(100dvh - 72px)}
+    .coarse #miniCv{width:min(calc((100dvh - 72px) * 1.636),calc(100vw - 220px))}
     .coarse #miniBar{flex-direction:column;flex-wrap:nowrap;align-items:stretch;margin-top:0}
     .coarse #miniHelp{flex:0 0 auto}
     .coarse #miniAct,.coarse #miniPad{margin-left:0;justify-content:center}
@@ -170,6 +170,7 @@
     <div class="flex items-center gap-3 mb-2">
       <h2 id="miniTitle" class="font-bold text-xl flex-1"></h2>
       <span class="text-amber-300 font-bold">錢包 <span id="miniCash">0</span> 元</span>
+      <button id="miniSnd" type="button" class="hidden w-10 h-9 rounded-lg bg-white/15 hover:bg-white/30" aria-label="靜音" aria-pressed="false">🔊</button>
       <button id="miniClose" class="px-3 h-9 rounded-lg bg-white/15 hover:bg-white/30 font-bold">離開 <kbd class="fine-only text-xs opacity-70">Esc</kbd></button>
     </div>
     <canvas id="miniCv" width="720" height="440" class="w-full rounded-xl bg-black touch-none select-none" aria-label="小遊戲畫面"></canvas>
@@ -1295,6 +1296,8 @@ function openMini(game) {
   keys.clear(); joy.x = joy.y = 0; mini = game; mini.t = 0;
   $('miniTitle').textContent = game.title; $('miniHelp').textContent = game.help; addCash(0);
   $('miniPad').classList.toggle('hidden', !game.pad); $('miniPad').classList.toggle('flex', !!game.pad);
+  const k = clamp(devicePixelRatio || 1, 1, 2); if (mcv.width !== MW * k) { mcv.width = MW * k; mcv.height = MH * k; } mctx.setTransform(k, 0, 0, k, 0, 0);   // 高解析螢幕畫清楚一點
+  $('miniSnd').classList.toggle('hidden', !game.snd); if (game.snd) { wakeAudio(); paintMiniSnd(); }
   $('miniAct').innerHTML = ''; $('mini').classList.remove('hidden'); game.start();
 }
 function closeMini() { if (!mini) return; mini.end?.(); mini = null; keys.clear(); $('mini').classList.add('hidden'); }
@@ -1312,151 +1315,502 @@ const centerText = (t, y, size = 40, fg = '#fff', stroke = 'rgba(0,0,0,.6)') => 
   mctx.lineWidth = Math.max(4, size / 7); mctx.strokeStyle = stroke; mctx.strokeText(t, MW / 2, y); mctx.fillStyle = fg; mctx.fillText(t, MW / 2, y);
 };
 
-/* ---------- 🦐 釣蝦：浮標假晃幾下，猛然沉下去 → 1.5 秒內拉竿 ---------- */
+/* ---------- 小遊戲共用：音效合成（Web Audio）、粒子、彈跳字、預先畫好的貼圖 ---------- */
+let miniSnd = true; try { miniSnd = localStorage.getItem('stockpark.miniSound') !== '0'; } catch (e) {}
+const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;             // 系統設定「減少動態」時不震畫面
+function paintMiniSnd() { $('miniSnd').textContent = miniSnd ? '🔊' : '🔇'; $('miniSnd').setAttribute('aria-pressed', !miniSnd); }
+$('miniSnd').addEventListener('click', e => { miniSnd = !miniSnd; try { localStorage.setItem('stockpark.miniSound', miniSnd ? '1' : '0'); } catch (x) {} if (miniSnd) wakeAudio(); paintMiniSnd(); e.currentTarget.blur(); });
+function wakeAudio() { ac(); if (AC?.state === 'suspended') AC.resume().catch(() => {}); }
+const gsOk = () => AC && miniSnd && !document.hidden;
+/** 一個音：f 起始頻率、to 結束頻率、at 延後幾秒 */
+function gTone(f, dur, { type = 'triangle', vol = 0.1, to = 0, at = 0 } = {}) {
+  if (!gsOk()) return; const t = AC.currentTime + at, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+let noiseBuf = null;
+function noiseSrc() {
+  if (!noiseBuf) { noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const s = AC.createBufferSource(); s.buffer = noiseBuf; s.loop = true; return s;
+}
+function gNoise(dur, { f = 1000, to = 0, q = 1, vol = 0.15, at = 0, type = 'bandpass' } = {}) {
+  if (!gsOk()) return; const t = AC.currentTime + at, s = noiseSrc(), b = AC.createBiquadFilter(), g = AC.createGain();
+  b.type = type; b.Q.value = q; b.frequency.setValueAtTime(f, t); if (to) b.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(b).connect(g).connect(AC.destination); s.start(t, Math.random()); s.stop(t + dur);
+}
+/** 滑行風聲：速度越快越大聲、越尖 */
+const wind = {
+  n: null,
+  set(k) {
+    if (!AC) return;
+    if (!this.n) { if (k <= 0) return; const s = noiseSrc(), b = AC.createBiquadFilter(), g = AC.createGain(); b.type = 'bandpass'; b.Q.value = 0.7; g.gain.value = 0; s.connect(b).connect(g).connect(AC.destination); s.start(); this.n = { s, b, g }; }
+    this.n.g.gain.setTargetAtTime(miniSnd && !document.hidden ? k * 0.09 : 0, AC.currentTime, 0.08); this.n.b.frequency.setTargetAtTime(350 + k * 900, AC.currentTime, 0.1);
+  },
+  stop() { if (!this.n) return; const { s, g } = this.n; this.n = null; g.gain.setTargetAtTime(0, AC.currentTime, 0.05); s.stop(AC.currentTime + 0.4); },
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden) wind.set(0); });   // 切走分頁時畫面會停，風聲要自己關
+const gs = {
+  go() { gNoise(0.5, { f: 400, to: 2600, vol: 0.12 }); gTone(330, 0.25, { to: 660, vol: 0.06 }); },
+  ding(n) { const f = 784 * Math.pow(2, Math.min(n - 1, 11) * 2 / 12); gTone(f, 0.16, { vol: 0.12 }); gTone(f * 1.5, 0.34, { vol: 0.12, at: 0.07 }); gTone(f * 3, 0.2, { type: 'sine', vol: 0.03, at: 0.07 }); },   // 連吃每次升全音
+  crash() { gNoise(0.35, { f: 700, to: 120, vol: 0.35, type: 'lowpass' }); gTone(150, 0.3, { type: 'square', vol: 0.09, to: 45 }); gTone(1300, 0.6, { type: 'sine', vol: 0.09, to: 180, at: 0.12 }); [0, 0.1, 0.2].forEach((a, i) => gTone(190 - i * 30, 0.12, { type: 'sawtooth', vol: 0.05, to: 320 - i * 50, at: 0.78 + a })); },
+  nib() { gTone(720, 0.07, { type: 'sine', vol: 0.07, to: 420 }); },
+  plop() { gTone(420, 0.3, { type: 'sine', vol: 0.28, to: 65 }); gNoise(0.25, { f: 900, to: 250, vol: 0.16 }); [0.1, 0.25, 0.4].forEach(a => gTone(1180, 0.08, { type: 'square', vol: 0.035, at: a })); },
+  whoosh() { gNoise(0.32, { f: 450, to: 4200, q: 1.6, vol: 0.3 }); gNoise(0.5, { f: 1500, to: 500, vol: 0.14, at: 0.1 }); },
+  joy(big) { [523, 659, 784, 1047].forEach((f, i) => gTone(f, 0.7, { vol: 0.07, at: 0.5 + i * (big ? 0.08 : 0.02) })); if (big) [1047, 1319, 1568, 2093].forEach((f, i) => gTone(f, 0.6, { vol: 0.06, at: 0.85 + i * 0.08 })); gNoise(big ? 0.9 : 0.45, { f: 2400, q: 0.5, vol: 0.05, at: 0.5 }); },
+  shoe() { [[196, 0], [165, 0.24], [123, 0.48]].forEach(([f, a]) => gTone(f, 0.26, { type: 'sawtooth', vol: 0.08, to: f * 0.82, at: 0.45 + a })); },
+  miss() { gTone(420, 0.3, { type: 'triangle', vol: 0.09, to: 200 }); gTone(280, 0.4, { type: 'triangle', vol: 0.09, to: 120, at: 0.2 }); },
+};
+const lerp = (a, b, k) => a + (b - a) * k;
+/** 粒子：[x, y, vx, vy, 重力, 剩餘壽命, 總壽命, 大小, 顏色] */
+function puff(list, n, x, y, o) {
+  for (let i = 0; i < n && list.length < 260; i++) { const a = rnd(o.a0 ?? 0, o.a1 ?? Math.PI * 2), v = rnd(o.v0 ?? 40, o.v1 ?? 200), l = rnd(0.5, 1) * (o.life ?? 0.8); list.push([x + rnd(-1, 1) * (o.w ?? 4), y, Math.cos(a) * v, Math.sin(a) * v, o.g ?? 300, l, l, rnd(0.5, 1) * (o.size ?? 5), pick(o.colors)]); }
+}
+function drawPuffs(list, dt) {
+  const x = mctx;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const p = list[i]; if ((p[5] -= dt) <= 0) { list.splice(i, 1); continue; }
+    p[3] += p[4] * dt; p[0] += p[2] * dt; p[1] += p[3] * dt; const k = p[5] / p[6];
+    x.globalAlpha = Math.min(1, k * 1.8); x.fillStyle = p[8]; x.beginPath(); x.arc(p[0], p[1], p[7] * (0.4 + k * 0.6), 0, 7); x.fill();
+  }
+  x.globalAlpha = 1;
+}
+const popK = t => t < 0.1 ? t * 15 : 1 + 0.5 * Math.exp(-(t - 0.1) * 8) * Math.cos((t - 0.1) * 24);   // 放大→回彈→定住
+function popText(text, X, Y, size, fg, t, stroke = '#fff') {
+  const x = mctx, k = popK(t); if (k <= 0) return; x.save(); x.translate(X, Y); x.scale(k, k);
+  x.font = `900 ${size}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.lineWidth = Math.max(4, size / 6);
+  x.strokeStyle = stroke; x.strokeText(text, 0, 0); x.fillStyle = fg; x.fillText(text, 0, 0); x.restore();
+}
+/** 先把複雜的圖畫在小畫布上（2 倍解析度），遊戲中只要貼圖；ox、oy 是著地點 */
+function sprite(w, h, ox, oy, draw) { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2); x.translate(ox, oy); draw(x); return { c, w, h, ox, oy }; }
+const stamp = (s, X, Y, k) => mctx.drawImage(s.c, X - s.ox * k, Y - s.oy * k, s.w * k, s.h * k);
+function edge(rgb, a) { const x = mctx, g = x.createRadialGradient(MW / 2, MH / 2, 170, MW / 2, MH / 2, 430); g.addColorStop(0, `rgba(${rgb},0)`); g.addColorStop(1, `rgba(${rgb},${a})`); x.fillStyle = g; x.fillRect(-20, -20, MW + 40, MH + 40); }
+function pill(text, X, Y) { const x = mctx; x.font = `bold 20px ${FONT}`; const w = x.measureText(text).width + 28; x.fillStyle = 'rgba(15,30,60,.72)'; x.beginPath(); x.roundRect(X, Y, w, 36, 18); x.fill(); x.fillStyle = '#fff'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(text, X + 14, Y + 19); }
+
+/* ---------- 🦐 釣蝦：1～2 次假動作輕點 → 猛然沉標 → 1.5 秒內拉竿 → 戰利品甩出水池 ---------- */
 const CATCHES = [
-  { w: 50, name: '肥美泰國蝦', gain: '+100 元', give: () => addCash(100), draw: 'shrimp', color: '#ff8a3d' },
-  { w: 10, name: '黃金大蝦王', gain: '+500 元', give: () => { addCash(500); announce('shrimp'); }, draw: 'shrimp', color: '#ffd700', big: true },
-  { w: 22, name: '濕掉的報紙', gain: '+1 張', give: () => { st.papers++; updateStatusBar(); }, draw: 'paper', color: '#e8e8e0' },
-  { w: 18, name: '一把韭菜', gain: '阿榮：拿去煮湯啦', give: () => {}, draw: 'leek', color: '#4caf50' },
+  { k: 'prawn', w: 40, name: '肥美泰國蝦', gain: '+100 元', cash: 100, rare: '普通', color: '#ff8a3d', body: ['#ffb27a', '#d9601f'], claw: '#2f7fe0' },
+  { k: 'twin', w: 12, name: '公蝦雙飛', gain: '+200 元', cash: 200, rare: '稀有', color: '#ff5fa2', body: ['#ffa98a', '#cf4f3a'], claw: '#ff8a1f' },
+  { k: 'blue', w: 6, name: '藍寶石大蝦王', gain: '+500 元', cash: 500, rare: '傳說', color: '#39c6ff', body: ['#8fe6ff', '#1455d8'], claw: '#0b2f9e', big: true, tell: { gem: 1 } },
+  { k: 'gold', w: 4, name: '黃金大蝦王', gain: '+500 元', cash: 500, rare: '傳說', color: '#ffd700', body: ['#fff2a0', '#d99a00'], claw: '#c77700', big: true, tell: {} },
+  { k: 'news', w: 12, name: '濕掉的報紙', gain: '+1 張', paper: 1, rare: 'KUSO', color: '#e8e8e0' },
+  { k: 'leek', w: 8, name: '一把韭菜', gain: '阿榮：拿去煮湯啦', rare: 'KUSO', color: '#7be07f' },
+  { k: 'shoe', w: 11, name: '破舊藍白拖', gain: '+5 元', cash: 5, rare: 'KUSO', color: '#8fb8ff' },
+  { k: 'note', w: 7, name: '一張寫著快逃的紙條', gain: '0 元', rare: 'KUSO', color: '#ff6b6b' },
 ];
+const RARE = { 普通: '#ffb27a', 稀有: '#ff5fa2', 傳說: '#ffd84a', KUSO: '#b9c6d8' };
+const pickCatch = () => { let r = Math.random() * 100; return CATCHES.find(c => (r -= c.w) < 0) ?? CATCHES[0]; };
+let dex = {}; try { const d = JSON.parse(localStorage.getItem('stockpark.dex') || '{}'); CATCHES.forEach(c => { if (d[c.k] > 0) dex[c.k] = Math.floor(d[c.k]); }); } catch (e) {}
+/** 泰國蝦：頭朝右，長鉗子、鬚鬚、腳都會動 */
+function drawPrawn(c, t) {
+  const x = mctx, g = x.createLinearGradient(0, -16, 0, 20); g.addColorStop(0, c.body[0]); g.addColorStop(1, c.body[1]);
+  const w = Math.sin(t * 9), line = (col, lw, pts) => { x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(...p) : x.moveTo(...p)); x.stroke(); };
+  x.lineCap = x.lineJoin = 'round';
+  const arm = (sx, sy, ex, ey, px, py, r) => {                                  // 長鉗子：上臂、前臂、會開合的夾子
+    line(c.claw, 6, [[sx, sy], [ex, ey], [px, py]]); line('rgba(255,255,255,.45)', 1.6, [[sx, sy - 2], [ex, ey - 2], [px, py - 2]]);
+    x.save(); x.translate(px, py); x.rotate(r); const o = 0.18 + Math.abs(Math.sin(t * 7 + sx)) * 0.32;
+    [-1, 1].forEach(s => { x.save(); x.rotate(s * o); x.fillStyle = c.claw; x.beginPath(); x.moveTo(-3, 0); x.quadraticCurveTo(12, s * 13, 33, s * 1.5); x.quadraticCurveTo(14, -s * 1, -3, 0); x.fill(); x.restore(); });
+    x.fillStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.ellipse(5, -3, 5, 1.8, -0.2, 0, 7); x.fill(); x.restore();
+  };
+  arm(28, -4, 52, -26 + w * 2, 88, -24 + w * 3, 0.1);
+  x.strokeStyle = c.body[1]; x.lineWidth = 1.7;                                  // 長鬚鬚
+  [[-30, -62], [70, -70], [128, -46]].forEach(([a, b], i) => { x.beginPath(); x.moveTo(44, -6); x.bezierCurveTo(52, -34, a * 0.6 + 10, b - 10 + Math.sin(t * 6 + i) * 9, a + Math.sin(t * 5 + i * 2) * 8, b + Math.cos(t * 7 + i) * 9); x.stroke(); });
+  for (let i = 0; i < 6; i++) line(c.body[1], 2.4, [[26 - i * 11, 9 + i], [24 - i * 12 + Math.sin(t * 14 + i) * 4, 26 + i * 1.6]]);
+  [-0.45, 0, 0.45].forEach(a => { x.save(); x.translate(-60, 24); x.rotate(2.5 + a); x.fillStyle = c.claw; x.beginPath(); x.ellipse(13, 0, 15, 5.5, 0, 0, 7); x.fill(); x.restore(); });
+  for (let i = 5; i >= 0; i--) {                                                  // 一節一節的身體
+    const X = 2 - i * 11.5, Y = i * i * 0.95; x.fillStyle = g; x.strokeStyle = c.body[1]; x.lineWidth = 1.6; x.beginPath(); x.ellipse(X, Y, 10.5, 14.5 - i * 1.5, -i * 0.16, 0, 7); x.fill(); x.stroke();
+    x.fillStyle = 'rgba(255,255,255,.5)'; x.beginPath(); x.ellipse(X + 1, Y - 8 + i, 4.5, 2, -i * 0.16, 0, 7); x.fill();
+  }
+  x.fillStyle = g; x.strokeStyle = c.body[1]; x.lineWidth = 2; x.beginPath(); x.moveTo(0, -13); x.quadraticCurveTo(24, -22, 44, -10); x.lineTo(70, -17); x.lineTo(50, -1); x.quadraticCurveTo(36, 17, 4, 14); x.quadraticCurveTo(-8, 0, 0, -13); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.65)'; x.beginPath(); x.ellipse(20, -10, 13, 3, -0.02, 0, 7); x.fill();
+  x.fillStyle = '#111'; x.beginPath(); x.arc(44, -13, 5, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(45.5, -15, 1.8, 0, 7); x.fill();
+  arm(30, 8, 56, 22 - w * 2, 92, 8 - w * 3, -0.12);
+  if (c.big) {
+    x.fillStyle = '#ffd84a'; x.strokeStyle = '#a86b00'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(10, -17); x.lineTo(6, -36); x.lineTo(16, -27); x.lineTo(23, -40); x.lineTo(29, -27); x.lineTo(39, -34); x.lineTo(35, -16); x.closePath(); x.fill(); x.stroke();
+    for (let i = 0; i < 5; i++) { const k = Math.max(0, Math.sin(t * 5 + i * 1.9)), X = -62 + i * 37, Y = [-26, 30, -46, 36, -6][i]; x.fillStyle = `rgba(255,255,255,${k})`; x.beginPath(); for (let j = 0; j < 8; j++) { const r = j % 2 ? 2 : 9 * k, a = j * Math.PI / 4; x.lineTo(X + Math.cos(a) * r, Y + Math.sin(a) * r); } x.fill(); }
+  }
+}
+function drawCatch(c, t) {
+  const x = mctx;
+  if (c.k === 'twin') { x.save(); x.translate(-8, -24); x.scale(-0.82, 0.82); drawPrawn({ ...c, body: ['#ffc0a8', '#b8443a'], claw: '#2f7fe0' }, t + 1); x.restore(); x.save(); x.translate(8, 18); x.scale(0.88, 0.88); drawPrawn(c, t); x.restore(); }
+  else if (c.body) drawPrawn(c, t);
+  else if (c.k === 'news') {
+    x.rotate(-0.15); x.fillStyle = c.color; x.fillRect(-46, -34, 92, 68); x.fillStyle = '#222'; x.font = `900 22px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('股市崩盤', 0, -19);
+    x.fillStyle = '#999'; for (let i = 0; i < 4; i++) x.fillRect(-38, -4 + i * 9, i % 2 ? 60 : 74, 3); x.fillStyle = 'rgba(40,110,160,.35)'; x.beginPath(); x.ellipse(20, 16, 26, 16, 0.4, 0, 7); x.fill();
+  } else if (c.k === 'leek') {
+    x.rotate(0.9); x.lineCap = 'round'; for (let i = -3; i <= 3; i++) { x.strokeStyle = i % 2 ? '#3f9c42' : '#62c466'; x.lineWidth = 6; x.beginPath(); x.moveTo(i * 3, 30); x.quadraticCurveTo(i * 6, -10, i * 13, -58 + Math.abs(i) * 5 + Math.sin(t * 4 + i) * 3); x.stroke(); }
+    x.fillStyle = '#f5f5e8'; x.beginPath(); x.roundRect(-13, 20, 26, 34, 6); x.fill(); x.fillStyle = '#e53935'; x.fillRect(-15, 14, 30, 9);
+  } else if (c.k === 'shoe') {
+    x.rotate(-0.12); x.fillStyle = '#6b7a90'; x.beginPath(); x.ellipse(2, 9, 62, 23, 0, 0, 7); x.fill(); x.fillStyle = '#f3f1e6'; x.beginPath(); x.ellipse(0, 2, 62, 22, 0, 0, 7); x.fill();
+    x.fillStyle = '#d8d3bf'; [[-38, 0, 11], [-20, 8, 6], [40, -4, 7]].forEach(([a, b, r]) => { x.beginPath(); x.ellipse(a, b, r, r * 0.5, 0, 0, 7); x.fill(); });
+    x.strokeStyle = '#1e5fd0'; x.lineWidth = 17; x.beginPath(); x.moveTo(6, -19); x.quadraticCurveTo(34, -44, 26, 18); x.stroke(); x.strokeStyle = 'rgba(255,255,255,.4)'; x.lineWidth = 3; x.beginPath(); x.moveTo(8, -24); x.quadraticCurveTo(34, -44, 30, 4); x.stroke();
+  } else {
+    x.rotate(-0.08); x.fillStyle = '#fff7cf'; x.beginPath(); x.moveTo(-52, -32); x.lineTo(50, -36); x.lineTo(54, 32); x.lineTo(20, 28); x.lineTo(-50, 35); x.closePath(); x.fill(); x.strokeStyle = '#d9c98a'; x.lineWidth = 2; x.stroke();
+    x.fillStyle = '#d32f2f'; x.font = `900 38px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('快逃', 0, -4); x.font = `bold 11px ${FONT}`; x.fillStyle = '#555'; x.fillText('— 上一個釣客留', 8, 23);
+  }
+}
+const POND = { back: 128, front: 372, bx: 360, by: 252, land: 366 };
+const pondL = y => lerp(112, -70, (y - POND.back) / (POND.front - POND.back)), pondR = y => MW - pondL(y);
+let pondBg = null;
+function bakePond() {                                                             // 不會動的部分只畫一次：鐵皮屋內、霓虹招牌、磁磚池壁、前緣走道
+  return sprite(MW, MH, 0, 0, x => {
+    const poly = (c, ...p) => { x.fillStyle = c; x.beginPath(); p.forEach(q => x.lineTo(...q)); x.closePath(); x.fill(); };
+    let g = x.createLinearGradient(0, 0, 0, 96); g.addColorStop(0, '#1b2233'); g.addColorStop(1, '#37435c'); x.fillStyle = g; x.fillRect(0, 0, MW, MH);
+    x.strokeStyle = 'rgba(0,0,0,.22)'; x.lineWidth = 3; for (let i = 0; i < MW; i += 18) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 92); x.stroke(); }
+    [[40, '#ff4d6d', '活蝦現烤'], [540, '#38e0a0', '台啤 $60']].forEach(([X, c, s]) => { x.shadowColor = c; x.shadowBlur = 16; x.strokeStyle = c; x.lineWidth = 3; x.beginPath(); x.roundRect(X, 50, 140, 36, 8); x.stroke(); x.fillStyle = c; x.font = `900 22px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(s, X + 70, 69); x.shadowBlur = 0; });
+    [230, 360, 490].forEach(X => { const q = x.createRadialGradient(X, 14, 2, X, 14, 70); q.addColorStop(0, 'rgba(255,225,140,.85)'); q.addColorStop(1, 'rgba(255,200,90,0)'); x.fillStyle = q; x.fillRect(X - 70, 0, 140, 90); x.fillStyle = '#fff6d0'; x.beginPath(); x.arc(X, 12, 7, 0, 7); x.fill(); });
+    poly('#8d949c', [84, 90], [636, 90], [900, 460], [-180, 460]);               // 水泥池邊
+    poly('#aeb5bc', [84, 90], [636, 90], [642, 98], [78, 98]);
+    const wall = (a, b, c, d, nu, nv, c1, c2) => {                                // 磁磚：四點內插成格子
+      const P = (u, v) => [lerp(lerp(a[0], b[0], u), lerp(d[0], c[0], u), v), lerp(lerp(a[1], b[1], u), lerp(d[1], c[1], u), v)];
+      for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { poly((i + j) % 2 ? c1 : c2, P(i / nu, j / nv), P((i + 1) / nu, j / nv), P((i + 1) / nu, (j + 1) / nv), P(i / nu, (j + 1) / nv)); x.strokeStyle = 'rgba(240,250,250,.55)'; x.lineWidth = 1; x.stroke(); }
+    };
+    wall([98, 100], [622, 100], [608, 142], [112, 142], 26, 3, '#4fa9a8', '#6cc3bf');
+    wall([98, 100], [112, 128], [-70, 372], [-128, 372], 2, 12, '#3b8d8f', '#4b9fa0'); wall([608, 128], [622, 100], [848, 372], [790, 372], 2, 12, '#3b8d8f', '#4b9fa0');
+    g = x.createLinearGradient(0, 372, 0, MH); g.addColorStop(0, '#c9c2b2'); g.addColorStop(1, '#8f8776'); x.fillStyle = g; x.fillRect(0, 372, MW, 70);
+    x.strokeStyle = 'rgba(90,80,60,.4)'; x.lineWidth = 2; for (let i = -6; i <= 6; i++) { x.beginPath(); x.moveTo(360 + i * 66, 384); x.lineTo(360 + i * 84, MH); x.stroke(); } x.beginPath(); x.moveTo(0, 408); x.lineTo(MW, 408); x.stroke();
+    x.fillStyle = '#eee8d8'; x.fillRect(0, 372, MW, 10); x.fillStyle = 'rgba(0,0,0,.2)'; x.fillRect(0, 382, MW, 3);
+    x.fillStyle = '#d32f2f'; x.beginPath(); x.roundRect(36, 386, 62, 46, 6); x.fill(); x.fillStyle = '#b32020'; x.beginPath(); x.ellipse(67, 388, 31, 8, 0, 0, 7); x.fill(); x.fillStyle = '#163b4c'; x.beginPath(); x.ellipse(67, 388, 25, 5.5, 0, 0, 7); x.fill();
+    x.fillStyle = '#fff'; x.font = `900 15px ${FONT}`; x.textAlign = 'center'; x.fillText('阿榮', 67, 413);
+  });
+}
 const shrimpGame = {
-  title: '🦐 24H 阿榮釣蝦場', help: '浮標猛然沉下去、出現「拉竿！」時，1.5 秒內按 Space 或點畫面。太早拉蝦子會跑掉。',
-  start() { this.n = 0; this.round(); },
-  round() { this.state = 'wait'; this.wait = rnd(2.6, 6.5); this.fake = rnd(0.8, 1.6); this.dip = 0; this.res = null; this.ripples = []; },
+  title: '🦐 24H 阿榮釣蝦場', snd: true, help: '浮標輕點是假動作，別急！猛然沉下去、出現「拉竿！！」時，1.5 秒內按 Space 或點畫面。太早拉蝦子會跑掉。',
+  start() {
+    pondBg ??= bakePond(); this.n = 0; this.dexOn = false; this.fx = []; this.bend = 0.08; this.bv = 0; this.bob = 0; this.vb = 0; this.dark = 0;
+    this.shade = [0, 1, 2, 3].map(i => ({ x: rnd(120, 600), y: rnd(170, 340), a: rnd(0, 6), v: rnd(22, 40), ph: i * 2 })); this.round(); this.paintAct();
+  },
+  round() {
+    const calm = rnd(1.6, 3.4); this.nibs = Math.random() < 0.5 ? [calm] : [calm, calm + rnd(0.7, 1.4)];
+    this.state = 'wait'; this.wait = this.nibs.at(-1) + rnd(0.6, 1.6); this.el = 0; this.res = null; this.ripples = [];
+  },
+  paintAct() { $('miniAct').innerHTML = `<button type="button" data-act="dex" class="px-3 h-11 rounded-lg bg-white/20 hover:bg-white/30 font-bold">📖 圖鑑 ${Object.keys(dex).length}/${CATCHES.length}</button>`; },
+  act(a) { if (a === 'dex') { this.dexOn = !this.dexOn; document.activeElement?.blur(); } },
   action() {
-    if (this.state === 'wait') { this.result(null, '太早拉了！蝦子跑掉了'); sfx.swing(); }
+    if (this.dexOn) { this.dexOn = false; return; }
+    if (this.state === 'wait') { this.result(null, '太早拉了！蝦子跑掉了'); this.bend = 0.5; gs.whoosh(); gs.miss(); }
     else if (this.state === 'bite') {
-      let r = Math.random() * 100; const c = CATCHES.find(c => (r -= c.w) < 0) ?? CATCHES[0];
-      this.result(c, `釣到 ${c.name}！`); this.n++; c.give(); sfx.cash();
-    } else if (this.state === 'result' && this.rt > 0.6) this.round();
+      const c = pickCatch(); this.result(c, `釣到 ${c.name}！`); this.n++; dex[c.k] = (dex[c.k] ?? 0) + 1; try { localStorage.setItem('stockpark.dex', JSON.stringify(dex)); } catch (e) {} this.paintAct();
+      if (c.cash) addCash(c.cash); if (c.paper) { st.papers += c.paper; updateStatusBar(); } if (c.tell) announce('shrimp', c.tell);
+      this.bend = 1.35; this.bv = 0; gs.whoosh(); if (c.body) gs.joy(c.big); else gs.shoe();
+      const P = POND; puff(this.fx, 60, P.bx, P.by, { a0: -2.5, a1: -0.65, v0: 120, v1: 430, g: 720, life: 1.1, size: 6, w: 16, colors: ['#ffffff', '#c9f3ff', '#7fd6e8'] });
+      this.ripples.push({ r: 10, a: 1, v: 130 }, { r: 2, a: 1, v: 90 }, { r: 1, a: 0.8, v: 55 });
+    } else if (this.state === 'result' && this.rt > (this.res.c ? 1.4 : 0.6)) this.round();
   },
   tap() { this.action(); },
-  result(c, text) { this.state = 'result'; this.res = { c, text }; this.rt = 0; },
+  result(c, text) { this.state = 'result'; this.res = { c, text }; this.rt = 0; this.landed = 0; },
+  /** 戰利品位置：拋物線甩出水池 → 落地彈兩下 */
+  flight() {
+    const P = POND, T = 0.75, r = this.rt, p = Math.min(1, r / T), b = r - T, big = this.res.c.big ? 1.3 : 1;
+    const hop = b < 0 ? 0 : b < 0.36 ? Math.sin(b / 0.36 * Math.PI) * 62 : b < 0.6 ? Math.sin((b - 0.36) / 0.24 * Math.PI) * 20 : this.res.c.body ? Math.max(0, Math.sin(b * 5)) * 5 : 0;
+    return { x: lerp(P.bx, 300, p) - clamp(b, 0, 0.6) * 25, y: lerp(P.by, P.land, p) - 4 * 170 * p * (1 - p) - hop, rot: b < 0 ? p * Math.PI * 4 : Math.sin(Math.min(b, 0.6) / 0.6 * Math.PI) * 0.5, s: lerp(0.55, 1.12, p) * big };
+  },
   tick(dt) {
-    const t = this.t;
-    if (this.state === 'wait') {
-      this.wait -= dt; this.fake -= dt;
-      if (this.fake <= 0) { this.fake = rnd(0.7, 1.8); this.dip = rnd(4, 10); this.ripples.push({ r: 6, a: 0.6 }); }
-      if (this.wait <= 0) { this.state = 'bite'; this.bite = 1.5; this.ripples.push({ r: 8, a: 1 }, { r: 2, a: 1 }); sfx.thud(); }
-    } else if (this.state === 'bite') {
-      this.bite -= dt; if (this.bite <= 0) this.result(null, '太慢了！蝦子跑掉了');
-    } else this.rt += dt;
-    this.dip *= Math.pow(0.02, dt);
-    this.ripples.forEach(r => { r.r += 40 * dt; r.a -= 0.5 * dt; }); this.ripples = this.ripples.filter(r => r.a > 0);
-    // --- 畫面 ---
-    const x = mctx, g = x.createLinearGradient(0, 0, 0, MH); g.addColorStop(0, '#1f6f99'); g.addColorStop(1, '#0d3d5a');
-    x.fillStyle = g; x.fillRect(0, 0, MW, MH);
-    x.strokeStyle = 'rgba(190,235,255,.25)'; x.lineWidth = 2;
-    for (let i = 0; i < 14; i++) { const yy = 30 + i * 30; x.beginPath(); for (let xx = 0; xx <= MW; xx += 24) x.lineTo(xx, yy + Math.sin(xx * 0.03 + t * 1.6 + i) * 4); x.stroke(); }
-    x.fillStyle = '#9aa0a6'; x.fillRect(0, MH - 34, MW, 34); x.fillStyle = '#7c8288'; x.fillRect(0, MH - 34, MW, 6);
-    const caught = this.state === 'result' && this.res.c;
-    const bx = MW / 2 + Math.sin(t * 1.3) * 6, sink = this.state === 'bite' ? 26 : caught ? -60 : 0;
-    const by = 230 + Math.sin(t * 2.1) * 3 + this.dip + sink;
-    this.ripples.forEach(r => { x.strokeStyle = `rgba(220,245,255,${r.a})`; x.lineWidth = 3; x.beginPath(); x.ellipse(bx, 236, r.r, r.r * 0.3, 0, 0, Math.PI * 2); x.stroke(); });
-    x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(MW - 40, 0); x.quadraticCurveTo(MW * 0.7, 80, bx, by - 34); x.stroke();
-    // 紅白浮標（沉下去時只剩紅頭露出水面）
-    x.save(); x.beginPath(); x.rect(0, 0, MW, caught ? MH : 236); x.clip();
-    x.fillStyle = '#fff'; x.beginPath(); x.ellipse(bx, by, 11, 18, 0, 0, Math.PI * 2); x.fill();
-    x.fillStyle = '#e53935'; x.beginPath(); x.ellipse(bx, by - 8, 11, 12, 0, Math.PI, Math.PI * 2); x.fill(); x.fillRect(bx - 2, by - 34, 4, 16);
-    x.restore();
-    if (!caught) { x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.ellipse(bx, 238, 16, 4, 0, 0, Math.PI * 2); x.fill(); }
-    if (this.state === 'bite') { const k = 1 + Math.sin(t * 30) * 0.06; centerText('拉竿！', 110, 84 * k, '#ff3b3b', '#fff'); centerText(`${Math.max(0, this.bite).toFixed(1)} 秒`, 175, 28, '#ffe14a'); }
-    if (this.state === 'wait') centerText('盯著浮標…', 60, 26, 'rgba(255,255,255,.75)');
-    if (this.state === 'result') {
-      const c = this.res.c;
-      if (c) {                                                    // 釣起來的東西掛在線上
-        x.save(); x.translate(bx, by + 30); x.rotate(Math.sin(t * 3) * 0.2);
-        if (c.draw === 'shrimp') {
-          const s = c.big ? 1.6 : 1; x.scale(s, s); x.fillStyle = c.color; x.strokeStyle = c.big ? '#b8860b' : '#c4501a'; x.lineWidth = 3;
-          for (let i = 0; i < 6; i++) { x.beginPath(); x.ellipse(Math.sin(i * 0.5) * 14, 10 + i * 11, 15 - i * 1.6, 8, i * 0.35, 0, Math.PI * 2); x.fill(); x.stroke(); }
-          x.strokeStyle = c.color; x.beginPath(); x.moveTo(-6, 4); x.quadraticCurveTo(-40, -20, -60, 10); x.moveTo(6, 4); x.quadraticCurveTo(40, -20, 60, 10); x.stroke();
-          x.fillStyle = '#111'; x.beginPath(); x.arc(-6, 8, 2.5, 0, 7); x.arc(6, 8, 2.5, 0, 7); x.fill();
-        } else if (c.draw === 'paper') {
-          x.rotate(0.2); x.fillStyle = c.color; x.fillRect(-36, 0, 72, 90); x.fillStyle = '#333'; x.font = `bold 20px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillText('新聞', 0, 26);
-          x.fillStyle = 'rgba(40,90,140,.35)'; x.fillRect(-36, 50, 72, 40); for (let i = 0; i < 4; i++) { x.fillStyle = '#888'; x.fillRect(-28, 34 + i * 12, 56, 3); }
-        } else {
-          x.strokeStyle = c.color; x.lineWidth = 5; for (let i = -2; i <= 2; i++) { x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(i * 10, 40, i * 18, 100); x.stroke(); }
-          x.fillStyle = '#f5f5f0'; x.fillRect(-14, 60, 28, 34);
-        }
-        x.restore();
-      }
-      centerText(this.res.text, 70, 46, c ? (c.big ? '#ffd700' : '#fff') : '#9be7ff');
-      if (c) centerText(c.gain, 122, 30, '#ffe14a');
-      if (this.rt > 0.6) centerText('Space 或點畫面　再釣一竿', MH - 70, 24, '#fff');
+    const x = mctx, t = this.t, P = POND;
+    if (!this.dexOn) {
+      if (this.state === 'wait') {
+        this.el += dt;
+        if (this.nibs.length && this.el >= this.nibs[0]) { this.nibs.shift(); this.vb += 95; this.bv += 1.6; this.ripples.push({ r: 5, a: 0.7, v: 34 }); gs.nib(); }   // 假動作輕點
+        if (this.el >= this.wait) { this.state = 'bite'; this.bite = 1.5; this.next = 0; this.vb += 260; this.ripples.push({ r: 8, a: 1, v: 105 }, { r: 2, a: 1, v: 70 }); puff(this.fx, 14, P.bx, P.by, { a0: -2.6, a1: -0.5, v0: 60, v1: 190, g: 600, life: 0.6, size: 4, colors: ['#fff', '#bff0ff'] }); gs.plop(); try { navigator.vibrate?.(90); } catch (e) {} }
+      } else if (this.state === 'bite') {
+        this.bite -= dt; if ((this.next -= dt) <= 0) { this.next = 0.28; this.ripples.push({ r: 6, a: 0.8, v: 80 }); }
+        if (this.bite <= 0) { this.result(null, '太慢了！蝦子跑掉了'); gs.miss(); }
+      } else this.rt += dt;
     }
-    x.fillStyle = 'rgba(0,0,0,.45)'; x.fillRect(10, 10, 160, 34); x.fillStyle = '#fff'; x.font = `bold 20px ${FONT}`; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(`本次釣起 ${this.n} 次`, 20, 27);
+    const bite = this.state === 'bite', c = this.state === 'result' ? this.res.c : null, wet = this.state !== 'result' || !c;
+    this.vb += ((bite ? 27 : 0) - this.bob) * 170 * dt - this.vb * 9 * dt; this.bob += this.vb * dt;                       // 浮標與釣竿都是彈簧
+    this.bv += ((c && this.rt < 0.28 ? 1.15 : bite ? 0.62 : 0.08) - this.bend) * 210 * dt - this.bv * 6 * dt; this.bend += this.bv * dt;
+    this.dark += ((bite ? 1 : 0) - this.dark) * Math.min(1, dt * 12);
+    this.ripples.forEach(r => { r.r += r.v * dt; r.a -= 0.8 * dt; }); this.ripples = this.ripples.filter(r => r.a > 0);
+
+    x.save(); if (bite && !CALM) x.translate(Math.sin(t * 71) * 3, Math.cos(t * 57) * 2.5);
+    stamp(pondBg, 0, 0, 1);
+    // 水面
+    x.save(); x.beginPath(); x.moveTo(112, P.back); x.lineTo(608, P.back); x.lineTo(790, P.front); x.lineTo(-70, P.front); x.closePath(); x.clip();
+    let g = x.createLinearGradient(0, P.back, 0, P.front); g.addColorStop(0, 'rgba(70,160,160,.86)'); g.addColorStop(0.45, '#1f7f88'); g.addColorStop(1, '#0c4652'); x.fillStyle = g; x.fillRect(-80, P.back, 880, 250);
+    x.fillStyle = 'rgba(0,30,40,.28)'; x.fillRect(-80, P.back, 880, 7);
+    [[110, '255,77,109'], [610, '56,224,160'], [360, '255,225,140']].forEach(([X, col]) => { for (let i = 0; i < 9; i++) { const y = P.back + 6 + i * 13; x.fillStyle = `rgba(${col},${0.2 - i * 0.02})`; x.fillRect(X - 34 + Math.sin(t * 2 + i * 1.3) * 9, y, 68, 5); } });   // 招牌倒影
+    // 水底蝦影：要咬餌前，其中一隻會靠過來
+    this.shade.forEach((s, i) => {
+      if (i === 0 && c) return;
+      let ta = null, v = s.v;
+      if (i === 0 && (bite || (this.state === 'wait' && this.el > this.wait - 2.2))) { ta = Math.atan2(P.by + 24 - s.y, P.bx - 26 - s.x); v = Math.min(110, Math.hypot(P.bx - 26 - s.x, P.by + 24 - s.y) * 2.5); }
+      else if (i === 0 && this.state === 'result') v = 190;
+      else { s.a += Math.sin(t * 0.7 + s.ph) * dt * 0.9; if (s.x < pondL(s.y) + 60 || s.x > pondR(s.y) - 60 || s.y < 165 || s.y > 345) ta = Math.atan2(255 - s.y, 360 - s.x); }
+      if (ta !== null) s.a += Math.atan2(Math.sin(ta - s.a), Math.cos(ta - s.a)) * Math.min(1, dt * 4);
+      s.x = clamp(s.x + Math.cos(s.a) * v * dt, -40, 760); s.y = clamp(s.y + Math.sin(s.a) * v * 0.6 * dt, 150, 360);
+      const k = 0.45 + (s.y - P.back) / 300; x.save(); x.translate(s.x, s.y); x.rotate(Math.atan2(Math.sin(s.a) * 0.5, Math.cos(s.a))); x.scale(k, k * 0.7); x.fillStyle = x.strokeStyle = 'rgba(2,28,36,.34)';
+      for (let j = 0; j < 5; j++) { x.beginPath(); x.ellipse(14 - j * 13, Math.sin(t * 6 + j * 0.7 + s.ph) * 2.5, 13 - j, 10 - j * 1.4, 0, 0, 7); x.fill(); }
+      x.lineWidth = 3; x.beginPath(); x.moveTo(22, -4); x.lineTo(44, -15); x.lineTo(66, -9); x.moveTo(22, 4); x.lineTo(44, 15); x.lineTo(66, 9); x.stroke(); x.restore();
+    });
+    // 波光：近處大、遠處小
+    x.lineCap = 'round';
+    for (let i = 0; i < 46; i++) {
+      const q = (i * 0.618) % 1, y = P.back + 8 + q * q * 232, k = 0.35 + q, X = ((i * 97.3 + t * (8 + q * 14)) % 900) - 90, a = 0.1 + 0.28 * Math.max(0, Math.sin(t * 1.7 + i * 2.1)), w = 26 * k;
+      x.strokeStyle = `rgba(225,255,250,${a})`; x.lineWidth = 1 + k * 1.6; x.beginPath(); x.moveTo(X - w, y); x.quadraticCurveTo(X - w / 2, y - 5 * k, X, y); x.quadraticCurveTo(X + w / 2, y + 4 * k, X + w, y); x.stroke();
+    }
+    this.ripples.forEach(r => { x.strokeStyle = `rgba(235,255,255,${r.a})`; x.lineWidth = 3; x.beginPath(); x.ellipse(P.bx, P.by, r.r, r.r * 0.34, 0, 0, 7); x.stroke(); x.strokeStyle = `rgba(0,50,60,${r.a * 0.4})`; x.beginPath(); x.ellipse(P.bx, P.by + 3, r.r, r.r * 0.34, 0, 0, 7); x.stroke(); });
+    x.restore();
+    // 浮標：只畫水面以上，水下是模糊的影子
+    const bx = P.bx + Math.sin(t * 1.3) * 4 + (bite ? Math.sin(t * 48) * 2.5 : 0), by = P.by + Math.sin(t * 2.1) * 2 + this.bob, tilt = Math.sin(t * 1.7) * 0.07 + clamp(this.vb * 0.002, -0.4, 0.4);
+    let hookX = bx, hookY = by - 36;
+    if (wet) {
+      x.fillStyle = 'rgba(0,30,40,.3)'; x.beginPath(); x.ellipse(bx + 7, P.by + 5, 15, 4.5, 0, 0, 7); x.fill(); x.fillStyle = 'rgba(255,120,120,.25)'; x.beginPath(); x.ellipse(bx, P.by + 12, 8, 11, 0, 0, 7); x.fill();
+      x.save(); x.beginPath(); x.rect(0, 0, MW, P.by + 2); x.clip(); x.translate(bx, by); x.rotate(tilt);
+      x.fillStyle = '#ffeb3b'; x.fillRect(-2, -38, 4, 22); x.fillStyle = '#ff5722'; x.fillRect(-2, -38, 4, 7);
+      g = x.createLinearGradient(-12, 0, 12, 0); g.addColorStop(0, '#ff7b74'); g.addColorStop(0.35, '#f03a33'); g.addColorStop(1, '#a51616'); x.fillStyle = g; x.beginPath(); x.ellipse(0, -2, 12, 18, 0, Math.PI, Math.PI * 2); x.fill();
+      g = x.createLinearGradient(-12, 0, 12, 0); g.addColorStop(0, '#fff'); g.addColorStop(1, '#b9c4cc'); x.fillStyle = g; x.beginPath(); x.ellipse(0, -2, 12, 18, 0, 0, Math.PI); x.fill();
+      x.fillStyle = 'rgba(255,255,255,.75)'; x.beginPath(); x.ellipse(-5, -9, 2.4, 5, 0.2, 0, 7); x.fill(); x.restore();
+      x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 2; x.beginPath(); x.ellipse(bx, P.by + 1, 14, 4, 0, 0.2, Math.PI - 0.2); x.stroke();
+    }
+    const f = c && this.flight(); if (f) { hookX = f.x; hookY = f.y - 8; }
+    // 釣竿：貝茲曲線，bend 越大竿尾越彎；分段畫出由粗到細
+    const k = this.bend, A = [676, 452], C = [lerp(648, 560, k), lerp(180, 92, k)], T = [lerp(500, 452, k), lerp(70, 190, k)], B = u => [0, 1].map(i => (1 - u) * (1 - u) * A[i] + 2 * u * (1 - u) * C[i] + u * u * T[i]);
+    for (let i = 0; i < 22; i++) { const a = B(i / 22), b = B((i + 1) / 22); x.strokeStyle = i < 5 ? '#2a2119' : i % 6 === 0 ? '#ffd54a' : '#8a4b24'; x.lineWidth = lerp(13, 2, i / 21); x.beginPath(); x.moveTo(...a); x.lineTo(...b); x.stroke(); if (i > 4) { x.strokeStyle = 'rgba(255,230,190,.45)'; x.lineWidth *= 0.3; x.beginPath(); x.moveTo(a[0] - 1, a[1] - 1); x.lineTo(b[0] - 1, b[1] - 1); x.stroke(); } }
+    const R = B(0.17); x.fillStyle = '#39424e'; x.beginPath(); x.arc(R[0] - 13, R[1] + 3, 13, 0, 7); x.fill(); x.fillStyle = '#aeb9c4'; x.beginPath(); x.arc(R[0] - 13, R[1] + 3, 7, 0, 7); x.fill(); const ha = c ? this.rt * 22 : 0.6; x.strokeStyle = '#d9e0e6'; x.lineWidth = 4; x.beginPath(); x.moveTo(R[0] - 13, R[1] + 3); x.lineTo(R[0] - 13 + Math.cos(ha) * 19, R[1] + 3 + Math.sin(ha) * 19); x.stroke();
+    // 釣線：沒事時自然垂墜、隨浮標晃，咬餌時瞬間繃直
+    const slack = bite ? 0 : c ? (this.rt > 0.75 ? 42 : 0) : 46 - clamp(Math.abs(this.vb) * 0.25, 0, 34), my = (T[1] + hookY) / 2;
+    x.strokeStyle = bite ? '#fff' : 'rgba(255,255,255,.75)'; x.lineWidth = bite ? 2 : 1.4; x.beginPath(); x.moveTo(...T); x.quadraticCurveTo((T[0] + hookX) / 2 + Math.sin(t * 1.4) * slack * 0.25, my + slack, hookX, hookY); x.stroke();
+    if (f) {
+      if (this.rt < 0.75) puff(this.fx, 2, f.x, f.y, { v0: 10, v1: 70, g: 500, life: 0.6, size: 4, colors: ['#fff', '#aeeaff'] });
+      else if (!this.landed) { this.landed = 1; puff(this.fx, 18, f.x, P.land + 20, { a0: -3, a1: -0.1, v0: 60, v1: 200, g: 600, life: 0.5, size: 4, colors: ['#fff', '#bfe9f5'] }); if (this.res.c.body) puff(this.fx, this.res.c.big ? 60 : 24, f.x, f.y - 30, { v0: 80, v1: 340, g: 260, life: 1.3, size: 5, colors: [this.res.c.color, '#ffd84a', '#ffffff'] }); }
+      const h = clamp((P.land - f.y) / 200, 0, 1); x.fillStyle = `rgba(30,20,10,${0.32 * (1 - h)})`; x.beginPath(); x.ellipse(f.x, P.land + 34, 70 * f.s * (1 - h * 0.5), 10, 0, 0, 7); x.fill();
+      x.save(); x.translate(f.x, f.y); x.rotate(f.rot); x.scale(f.s, f.s); drawCatch(c, t * (this.rt < 1.6 ? 1.8 : 1)); x.restore();
+    }
+    drawPuffs(this.fx, dt); x.restore();
+    if (this.dark > 0.02) { edge('60,0,0', 0.75 * this.dark); if (bite) { x.strokeStyle = `rgba(255,40,40,${0.55 + Math.sin(t * 22) * 0.4})`; x.lineWidth = 12; x.strokeRect(4, 4, MW - 8, MH - 8); } }
+    if (bite) {
+      popText('拉竿！！', MW / 2, 160, 88 + Math.sin(t * 26) * 5, '#ff2f2f', 1.5 - this.bite);
+      x.fillStyle = 'rgba(0,0,0,.55)'; x.beginPath(); x.roundRect(230, 330, 260, 18, 9); x.fill(); x.fillStyle = this.bite > 0.6 ? '#ffd84a' : '#ff4040'; x.beginPath(); x.roundRect(233, 333, Math.max(12, 254 * this.bite / 1.5), 12, 6); x.fill();
+    }
+    if (this.state === 'wait') centerText('盯著浮標…輕點是假動作，沉下去才拉', 404, 20, '#fff');
+    if (this.state === 'result') {
+      if (!c) { popText(this.res.text, MW / 2, 160, 42, '#0e6f96', this.rt); }
+      else if (this.rt > 0.5) {
+        popText(this.res.text, MW / 2, 122, c.name.length > 7 ? 42 : 50, c.color, this.rt - 0.5, '#1a1420'); if (this.rt > 0.7) popText(c.gain, MW / 2 + 150, 292, c.gain.length > 7 ? 28 : 46, c.cash ? '#ffe14a' : '#fff', this.rt - 0.7, '#7a1c1c');
+        if (this.rt > 0.9) popText(`【${c.rare}】`, MW / 2, 172, 24, RARE[c.rare], this.rt - 0.9, '#1a1420');
+      }
+      if (this.rt > (c ? 1.4 : 0.6)) centerText('Space 或點畫面　再釣一竿', 424, 20, '#fff');
+    }
+    pill(`本次釣起 ${this.n} 次`, 10, 8);
+    if (this.dexOn) this.drawDex(t);
+  },
+  drawDex(t) {
+    const x = mctx; x.fillStyle = 'rgba(10,18,34,.93)'; x.fillRect(0, 0, MW, MH); centerText(`📖 阿榮戰利品圖鑑　${Object.keys(dex).length}/${CATCHES.length}`, 28, 26, '#ffe14a');
+    CATCHES.forEach((c, i) => {
+      const X = 14 + (i % 4) * 174, Y = 54 + Math.floor(i / 4) * 176, n = dex[c.k]; x.fillStyle = 'rgba(255,255,255,.08)'; x.strokeStyle = n ? RARE[c.rare] : 'rgba(255,255,255,.2)'; x.lineWidth = 2; x.beginPath(); x.roundRect(X, Y, 168, 168, 12); x.fill(); x.stroke();
+      if (n) { x.save(); x.translate(X + 78, Y + 68); x.scale(0.72, 0.72); drawCatch(c, t); x.restore(); }
+      x.textAlign = 'center'; x.textBaseline = 'middle'; if (!n) { x.fillStyle = 'rgba(255,255,255,.35)'; x.font = `900 56px ${FONT}`; x.fillText('?', X + 84, Y + 66); }
+      x.fillStyle = n ? '#fff' : 'rgba(255,255,255,.5)'; x.font = `bold ${c.name.length > 7 ? 15 : 18}px ${FONT}`; x.fillText(n ? c.name : '還沒釣到', X + 84, Y + 126); x.fillStyle = RARE[c.rare]; x.font = `bold 15px ${FONT}`; x.fillText(n ? `${c.rare}・釣到 ${n} 次` : c.rare, X + 84, Y + 149);
+    });
+    centerText('點畫面或按 Space 回到釣蝦', 424, 18, '#fff');
   },
 };
 
-/* ---------- ⛷️ 滑雪：A/D 閃松樹、石頭、跌停柱，吃漲停箭頭加分 ---------- */
+/* ---------- ⛷️ 滑雪：A/D 閃障礙、吃漲停加分 ----------
+ *   判定座標沿用舊版平面：x 0~720、it.y 由遠到近、玩家固定在 y=120；畫面再用 PJ() 投影成滑雪客背後的俯衝視角。
+ *   獎金公式不變：距離 × 2 ＋ 漲停 × 50。 */
+const HZ = 118, FOOT = 334, VIEW = 1000;
+const hash = n => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
+let SK = null;
+function bakeSki() {
+  const shade = (x, w) => { x.fillStyle = 'rgba(38,66,120,.3)'; x.beginPath(); x.ellipse(w * 0.34, 3, w, w * 0.2, 0.05, 0, 7); x.fill(); };
+  const ball = (x, X, Y, r, c1, c2) => { const g = x.createRadialGradient(X - r * 0.35, Y - r * 0.4, r * 0.15, X, Y, r); g.addColorStop(0, c1); g.addColorStop(1, c2); x.fillStyle = g; x.beginPath(); x.arc(X, Y, r, 0, 7); x.fill(); };
+  const pine = (d1, d2) => sprite(130, 150, 55, 134, x => {
+    shade(x, 40); x.fillStyle = '#5a3820'; x.fillRect(-6, -20, 12, 22);
+    for (let i = 0; i < 4; i++) { const w = 44 - i * 9, y = -14 - i * 27, g = x.createLinearGradient(-w, 0, w, 0); g.addColorStop(0, d1); g.addColorStop(1, d2); x.fillStyle = g; x.beginPath(); x.moveTo(0, y - 44); x.lineTo(w, y); x.quadraticCurveTo(w * 0.5, y + 7, 0, y + 4); x.quadraticCurveTo(-w * 0.5, y + 7, -w, y); x.fill(); x.fillStyle = 'rgba(255,255,255,.93)'; x.beginPath(); x.moveTo(0, y - 44); x.lineTo(w * 0.52, y - 20); x.quadraticCurveTo(w * 0.24, y - 25, w * 0.1, y - 15); x.quadraticCurveTo(-w * 0.18, y - 25, -w * 0.62, y - 15); x.closePath(); x.fill(); }
+  });
+  return {
+    tree: pine('#2f8a55', '#13472c'), wood: pine('#2b6a5c', '#123a3c'),
+    rock: sprite(130, 90, 55, 72, x => {
+      shade(x, 40); const g = x.createLinearGradient(0, -50, 0, 4); g.addColorStop(0, '#a4adb9'); g.addColorStop(1, '#4e5866'); x.fillStyle = g; x.beginPath(); x.moveTo(-38, 2); x.lineTo(-33, -24); x.lineTo(-13, -46); x.lineTo(15, -42); x.lineTo(35, -20); x.lineTo(38, 2); x.closePath(); x.fill();
+      x.fillStyle = '#fff'; x.beginPath(); x.moveTo(-31, -28); x.lineTo(-13, -48); x.lineTo(15, -44); x.lineTo(29, -28); x.quadraticCurveTo(14, -36, 4, -30); x.quadraticCurveTo(-14, -38, -31, -28); x.fill(); x.fillStyle = '#ffe9a8'; x.font = `900 21px ${FONT}`; x.textAlign = 'center'; x.strokeStyle = '#2b323c'; x.lineWidth = 4; x.strokeText('套牢', 1, -8); x.fillText('套牢', 1, -8);
+    }),
+    snowman: sprite(130, 120, 55, 104, x => {
+      shade(x, 32); x.strokeStyle = '#6b4426'; x.lineWidth = 4; x.lineCap = 'round'; x.beginPath(); x.moveTo(-20, -42); x.lineTo(-42, -60); x.moveTo(20, -42); x.lineTo(42, -56); x.stroke();
+      ball(x, 0, -18, 25, '#c8ffd0', '#35a853'); ball(x, 0, -52, 19, '#d6ffdc', '#3fb95f'); ball(x, 0, -78, 14, '#e2ffe6', '#4cc76c');
+      x.fillStyle = '#12351c'; x.beginPath(); x.arc(-5, -80, 2.2, 0, 7); x.arc(5, -80, 2.2, 0, 7); x.fill(); x.strokeStyle = '#12351c'; x.lineWidth = 2; x.beginPath(); x.arc(0, -68, 5, Math.PI * 1.15, Math.PI * 1.85); x.stroke(); x.fillStyle = '#ff8a1f'; x.beginPath(); x.moveTo(0, -77); x.lineTo(13, -74); x.lineTo(0, -73); x.fill();
+      x.fillStyle = '#20242c'; x.fillRect(-15, -92, 30, 4); x.fillRect(-9, -103, 18, 12); x.fillStyle = '#fff'; x.font = `900 13px ${FONT}`; x.textAlign = 'center'; x.fillText('-10%', 0, -47);
+    }),
+    down: sprite(110, 130, 45, 114, x => {
+      shade(x, 28); const g = x.createLinearGradient(-20, 0, 20, 0); g.addColorStop(0, '#3ddc77'); g.addColorStop(0.5, '#16a34a'); g.addColorStop(1, '#0a5c29'); x.fillStyle = g; x.beginPath(); x.roundRect(-20, -98, 40, 102, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.ellipse(0, -98, 23, 7, 0, 0, 7); x.fill(); x.beginPath(); x.ellipse(0, 3, 27, 6, 0, 0, 7); x.fill();
+      x.fillStyle = '#fff'; x.font = `900 29px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('跌', 0, -66); x.fillText('停', 0, -32);
+    }),
+    up: sprite(130, 130, 65, 65, x => {
+      x.shadowColor = 'rgba(255,50,40,.95)'; x.shadowBlur = 34; const g = x.createLinearGradient(-26, -30, 26, 30); g.addColorStop(0, '#ff8a70'); g.addColorStop(0.45, '#ee2a24'); g.addColorStop(1, '#a90d12'); x.fillStyle = g;
+      x.beginPath(); x.moveTo(0, -36); x.lineTo(33, -1); x.lineTo(15, -1); x.lineTo(15, 30); x.lineTo(-15, 30); x.lineTo(-15, -1); x.lineTo(-33, -1); x.closePath(); x.fill(); x.fill(); x.shadowBlur = 0; x.lineJoin = 'round'; x.strokeStyle = '#ffd84a'; x.lineWidth = 4; x.stroke();
+      x.fillStyle = '#fff3b0'; x.font = `900 14px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('漲', 0, 2); x.fillText('停', 0, 18);
+    }),
+    glow: sprite(120, 120, 60, 60, x => { const g = x.createRadialGradient(0, 0, 3, 0, 0, 58); g.addColorStop(0, 'rgba(255,190,80,.85)'); g.addColorStop(1, 'rgba(255,150,40,0)'); x.fillStyle = g; x.fillRect(-60, -60, 120, 120); }),
+    sky: sprite(900, HZ + 14, 90, 0, x => {                                       // 天空、羊蹄山、遠方樹線
+      let g = x.createLinearGradient(0, 0, 0, HZ); g.addColorStop(0, '#5d8fd6'); g.addColorStop(0.7, '#bcd9f7'); g.addColorStop(1, '#ffe9dc'); x.fillStyle = g; x.fillRect(-90, 0, 900, HZ); x.fillStyle = '#dbe9fb'; x.fillRect(-90, HZ, 900, 14);
+      const mt = (c, X, w, h) => { x.fillStyle = c; x.beginPath(); x.moveTo(X - w, HZ + 4); x.quadraticCurveTo(X - w * 0.35, HZ - h * 0.45, X - w * 0.1, HZ - h); x.lineTo(X + w * 0.1, HZ - h); x.quadraticCurveTo(X + w * 0.35, HZ - h * 0.45, X + w, HZ + 4); x.fill(); };
+      mt('#9fbbe0', 90, 220, 54); mt('#a9c3e6', 640, 260, 60); mt('#7f9fcd', 400, 250, 96); x.save(); x.beginPath(); x.moveTo(200, 0); for (let i = 0; i <= 24; i++) x.lineTo(280 + i * 10, HZ - (i % 2 ? 34 : 56) - hash(i) * 10); x.lineTo(600, 0); x.clip(); mt('#ffffff', 400, 250, 96); x.restore();
+      x.fillStyle = '#5f86a8'; for (let i = 0; i < 130; i++) { const X = -90 + i * 7, h = 9 + hash(i) * 11; x.beginPath(); x.moveTo(X - 5, HZ + 4); x.lineTo(X, HZ - h); x.lineTo(X + 5, HZ + 4); x.fill(); }
+    }),
+  };
+}
+const CRASH_LINES = { tree: '慘遭套牢，跌落山谷！', rock: '撞上套牢大石頭，抱好抱滿！', down: '跌停鎖死，想賣都賣不掉！', snowman: '綠油油雪人：歡迎加入韭菜園！' };
 const skiGame = {
-  title: '⛷️ 北海道滑雪場', help: 'A/D 或 ←/→（手機按 ◀ ▶ 或點畫面左右半邊）閃開松樹、石頭和綠色「跌停」柱；吃紅色「漲停」箭頭加分。撞到就結束。', pad: true,
-  start() { this.state = 'ready'; this.reset(); },
-  reset() { this.px = MW / 2; this.dist = 0; this.speed = 230; this.items = []; this.spawn = 0.4; this.ups = 0; this.steer = 0; this.tilt = 0; this.trail = []; this.flake = Array.from({ length: 40 }, () => [rnd(0, MW), rnd(0, MH), rnd(1, 3)]); },
-  action() { if (this.state === 'ready' || (this.state === 'over' && this.ot > 0.8)) { this.reset(); this.state = 'run'; sfx.vroom(); } },
+  title: '⛷️ 北海道滑雪場', snd: true, help: 'A/D 或 ←/→（手機按 ◀ ▶ 或點畫面左右半邊）閃開松樹、套牢石頭、綠雪人和綠色「跌停」柱；吃紅色「漲停」箭頭加分。撞到就結束。', pad: true,
+  start() {
+    SK ??= bakeSki(); this.state = 'ready'; this.reset();
+    this.flake = Array.from({ length: 95 }, (_, i) => { const z = i < 50 ? 0 : i < 82 ? 1 : 2; return { z, x: rnd(0, MW), y: rnd(0, MH), r: [1.3, 2.6, 6][z] * rnd(0.7, 1.25), v: [28, 70, 170][z] * rnd(0.8, 1.2) }; });
+  },
+  reset() {
+    this.px = MW / 2; this.cam = 0; this.dist = 0; this.scr = 0; this.speed = 230; this.items = []; this.spawn = 0.4; this.ups = 0; this.steer = 0; this.lean = 0; this.trail = []; this.fx = []; this.pops = []; this.ghost = [];
+    this.combo = 0; this.comboT = 0; this.boost = 0; this.shake = 0; this.flash = 0; for (let y = 430; y < 120 + VIEW; y += rnd(0.32, 0.6) * 230) this.addItem(y);
+  },
+  addItem(y) { const r = Math.random(); this.items.push({ type: r < 0.32 ? 'tree' : r < 0.42 ? 'snowman' : r < 0.6 ? 'rock' : r < 0.8 ? 'down' : 'up', x: rnd(30, MW - 30), y, hit: false }); },
+  action() { if (this.state === 'ready' || (this.state === 'over' && this.ot > 1.65)) { this.reset(); this.state = 'run'; gs.go(); } },
   tap(mx) { if (this.state === 'run') this.steer = mx < MW / 2 ? -1 : 1; else this.action(); },
   release() { if (this.state === 'run') this.steer = 0; },
-  end() { this.steer = 0; },
+  end() { this.steer = 0; wind.stop(); },
+  /** 平面座標 → 畫面：d 是玩家前方多遠 */
+  pj(X, d) { const s = 330 / (330 + d); return [MW / 2 + (X - MW / 2 - this.cam) * s * 0.88, HZ + (FOOT - HZ) * s, s]; },
   tick(dt) {
-    const x = mctx, run = this.state === 'run';
+    const x = mctx, t = this.t, run = this.state === 'run', v = run ? this.speed * (this.boost > 0 ? 1.35 : 1) : 0;
     if (run) {
       const k = ((keys.has('KeyA') || keys.has('ArrowLeft') ? -1 : 0) + (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0)) || this.steer;
-      this.px = clamp(this.px + k * 330 * dt, 30, MW - 30); this.tilt = k;
-      this.speed = Math.min(620, this.speed + 9 * dt); this.dist += this.speed * dt / 18;
-      this.spawn -= dt * this.speed / 230;
-      if (this.spawn <= 0) {
-        this.spawn = rnd(0.32, 0.6);
-        const r = Math.random(), type = r < 0.4 ? 'tree' : r < 0.6 ? 'rock' : r < 0.8 ? 'down' : 'up';
-        this.items.push({ type, x: rnd(30, MW - 30), y: MH + 40, hit: false });
-      }
+      this.px = clamp(this.px + k * 330 * dt, 30, MW - 30); this.lean += (k - this.lean) * Math.min(1, dt * 11);
+      this.speed = Math.min(620, this.speed + 9 * dt); this.dist += v * dt / 18; this.scr += v * dt; this.boost -= dt; if ((this.comboT -= dt) <= 0) this.combo = 0;
+      this.spawn -= dt * v / 230; if (this.spawn <= 0) { this.spawn = rnd(0.32, 0.6); this.addItem(120 + VIEW); }
       for (const it of this.items) {
-        it.y -= this.speed * dt;
-        if (it.hit) continue;
+        it.y -= v * dt; if (it.hit) continue;
         const dx = Math.abs(it.x - this.px), dy = Math.abs(it.y - 120);
-        if (it.type === 'up') { if (dx < 30 && dy < 30) { it.hit = true; this.ups++; sfx.pop(); } continue; }
-        const hw = it.type === 'tree' ? 18 : it.type === 'rock' ? 22 : 16;
-        if (dx < hw + 10 && dy < (it.type === 'down' ? 34 : 18)) { this.crash(); break; }
+        if (it.type === 'up') { if (dx < 30 && dy < 30) this.eat(it); continue; }
+        const hw = it.type === 'tree' ? 18 : it.type === 'down' ? 16 : 22;
+        if (dx < hw + 10 && dy < (it.type === 'down' ? 34 : 18)) { this.crash(it); break; }
       }
-      this.items = this.items.filter(it => it.y > -60 && !it.hit);
-      this.trail.push([this.px, 120]); this.trail.forEach(p => p[1] -= this.speed * dt); this.trail = this.trail.filter(p => p[1] > -10);
-    } else if (this.state === 'over') this.ot += dt;
+      this.items = this.items.filter(it => it.y > -10 && !it.hit);
+      this.trail.push([this.px, 0, this.lean]); this.trail.forEach(p => p[1] -= v * dt); while (this.trail[0]?.[1] < -150) this.trail.shift();
+      this.ghost.unshift([this.px, this.lean]); this.ghost.length = Math.min(this.ghost.length, 16);
+    } else if (this.state === 'over') this.ot += dt; else this.scr += 40 * dt;
+    this.cam += ((this.px - MW / 2) * 0.42 - this.cam) * Math.min(1, dt * 6); this.shake -= dt; this.flash -= dt;
+    wind.set(run ? v / 620 : 0);
     // --- 畫面 ---
-    x.fillStyle = '#f4f9ff'; x.fillRect(0, 0, MW, MH);
-    x.fillStyle = 'rgba(160,190,220,.25)'; for (let i = 0; i < 8; i++) x.fillRect(0, ((i * 70 - this.dist * 18) % MH + MH) % MH, MW, 2);
-    x.strokeStyle = 'rgba(120,150,190,.5)'; x.lineWidth = 3; x.beginPath(); this.trail.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.stroke();
-    for (const it of this.items) {
-      const ix = it.x, iy = it.y;
-      if (it.type === 'tree') { x.fillStyle = '#6b4426'; x.fillRect(ix - 4, iy + 10, 8, 14); x.fillStyle = '#1f5f3a'; x.beginPath(); x.moveTo(ix, iy - 34); x.lineTo(ix + 22, iy + 12); x.lineTo(ix - 22, iy + 12); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.moveTo(ix, iy - 34); x.lineTo(ix + 8, iy - 18); x.lineTo(ix - 8, iy - 18); x.fill(); }
-      if (it.type === 'rock') { x.fillStyle = '#7d8590'; x.beginPath(); x.ellipse(ix, iy, 26, 16, 0, 0, Math.PI * 2); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.ellipse(ix - 4, iy - 9, 14, 5, 0, 0, Math.PI * 2); x.fill(); }
-      if (it.type === 'down') { x.fillStyle = '#16a34a'; x.fillRect(ix - 16, iy - 36, 32, 72); x.fillStyle = '#fff'; x.font = `900 22px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('跌', ix, iy - 13); x.fillText('停', ix, iy + 13); }
-      if (it.type === 'up') { x.fillStyle = '#e53935'; x.beginPath(); x.moveTo(ix, iy - 24); x.lineTo(ix + 20, iy); x.lineTo(ix + 8, iy); x.lineTo(ix + 8, iy + 20); x.lineTo(ix - 8, iy + 20); x.lineTo(ix - 8, iy); x.lineTo(ix - 20, iy); x.fill(); x.font = `bold 14px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('漲停', ix, iy + 32); }
+    x.save(); if (this.shake > 0 && !CALM) x.translate(rnd(-10, 10), rnd(-8, 8));   // 撞車 0.15 秒震動
+    let g = x.createLinearGradient(0, HZ, 0, MH); g.addColorStop(0, '#dbe9fb'); g.addColorStop(0.25, '#eef5ff'); g.addColorStop(0.65, '#ffffff'); g.addColorStop(1, '#c6dbf5'); x.fillStyle = g; x.fillRect(-20, HZ - 2, MW + 40, MH);
+    stamp(SK.sky, -this.cam * 0.12, 0, 1);
+    for (let i = Math.floor(this.scr / 90), d = i * 90 - this.scr; d < VIEW; i++, d += 90) if (i % 2) {                // 雪坡起伏：一段深一段淺往後退
+      const a = this.pj(0, Math.max(d, -170))[1], b = this.pj(0, d + 90)[1]; x.fillStyle = 'rgba(120,160,215,.13)'; x.fillRect(-20, b, MW + 40, a - b);
     }
-    // 滑雪小人
-    x.save(); x.translate(this.px, 120); x.rotate((this.tilt || 0) * 0.25 + (this.state === 'over' ? 1.4 : 0));
-    x.strokeStyle = '#d32f2f'; x.lineWidth = 4; x.beginPath(); x.moveTo(-10, 18); x.lineTo(-10, 40); x.moveTo(10, 18); x.lineTo(10, 40); x.stroke();
-    x.fillStyle = '#1565c0'; x.fillRect(-12, -6, 24, 24); x.fillStyle = '#f3cba6'; x.fillRect(-10, -26, 20, 20); x.fillStyle = '#e53935'; x.fillRect(-11, -30, 22, 8);
-    x.strokeStyle = '#555'; x.lineWidth = 2; x.beginPath(); x.moveTo(-14, 0); x.lineTo(-22, 26); x.moveTo(14, 0); x.lineTo(22, 26); x.stroke();
-    x.restore();
-    x.fillStyle = 'rgba(200,215,235,.9)'; this.flake.forEach(f => { f[1] -= (f[2] * 20 + (run ? this.speed * 0.15 : 0)) * dt; if (f[1] < 0) f[1] = MH; x.fillRect(f[0], f[1], f[2], f[2]); });
-    x.fillStyle = 'rgba(0,0,0,.5)'; x.fillRect(10, 10, 300, 36); x.fillStyle = '#fff'; x.font = `bold 20px ${FONT}`; x.textAlign = 'left'; x.textBaseline = 'middle';
-    x.fillText(`距離 ${Math.floor(this.dist)} 公尺｜漲停 ×${this.ups}`, 20, 28);
-    if (this.state === 'ready') { centerText('大賺出國滑雪去！', 220, 48, '#d32f2f', '#fff'); centerText('Space 或點畫面　出發', 280, 26, '#1565c0', '#fff'); }
-    if (this.state === 'over') {
-      centerText('跌倒了！', 200, 54, '#d32f2f', '#fff');
-      centerText(`滑了 ${Math.floor(this.dist)} 公尺，旅遊獎金 ${this.bonus} 元`, 260, 28, '#1a1a1a', '#fff');
-      if (this.ot > 0.8) centerText('Space 或點畫面　再滑一次', 310, 22, '#1565c0', '#fff');
+    for (let i = 0; i < 60; i++) {                                                 // 雪面小坑紋：速度越快拉越長
+      const span = VIEW + 160, d = (((hash(i) * span - this.scr) % span) + span) % span - 160, X = hash(i + 99) * 780 - 30, p = this.pj(X, d), q = this.pj(X, d + 10 + v * 0.07);
+      x.strokeStyle = `rgba(110,150,210,${0.4 * Math.min(1, p[2])})`; x.lineWidth = 3.4 * p[2]; x.lineCap = 'round'; x.beginPath(); x.moveTo(p[0], p[1]); x.lineTo(q[0], q[1]); x.stroke();
+    }
+    this.sides(x);
+    // 雙軌滑痕：越後面越淡
+    x.lineCap = 'butt';
+    for (const s of [-1, 1]) for (let i = 1; i < this.trail.length; i++) {
+      const a = this.trail[i - 1], b = this.trail[i], p = this.pj(a[0] + s * 10, a[1]), q = this.pj(b[0] + s * 10, b[1]), al = clamp(1 + a[1] / 150, 0, 1);
+      x.strokeStyle = `rgba(92,132,196,${0.62 * al})`; x.lineWidth = (4.5 + Math.abs(a[2]) * 3) * p[2]; x.beginPath(); x.moveTo(p[0], p[1]); x.lineTo(q[0], q[1]); x.stroke();
+    }
+    const list = this.items.slice().sort((a, b) => b.y - a.y); let done = false;
+    for (const it of list) { if (!done && it.y < 120) { this.rider(x, dt, run, v); done = true; } this.item(x, it, t); }
+    if (!done) this.rider(x, dt, run, v);
+    drawPuffs(this.fx, dt); x.restore();
+    if (this.boost > 0 && run) { x.strokeStyle = `rgba(255,255,255,${Math.min(0.8, this.boost * 1.6)})`; x.lineWidth = 3; for (let i = 0; i < 22; i++) { const a = hash(i + Math.floor(t * 20)) * 6.28, r = 250 + hash(i * 3 + t) * 90; x.beginPath(); x.moveTo(360 + Math.cos(a) * r, 220 + Math.sin(a) * r * 0.75); x.lineTo(360 + Math.cos(a) * (r + 110), 220 + Math.sin(a) * (r + 110) * 0.75); x.stroke(); } edge('255,190,60', 0.4 * Math.min(1, this.boost * 2)); }
+    // 三層雪花：遠景小顆慢、近景大顆快，往畫面外側散開
+    for (const f of this.flake) {
+      const s = [0.12, 0.35, 0.95][f.z] * v / 620; f.y += (f.v + Math.max(0, f.y - HZ) * s * 1.6) * dt; f.x += (Math.sin(t + f.r * 9) * 14 + (f.x - 360) * s * 1.7) * dt;
+      if (f.y > MH + 10 || f.x < -12 || f.x > MW + 12) { f.y = run && f.z && Math.random() < 0.5 ? rnd(0, 200) : -8; f.x = rnd(0, MW); }
+      x.fillStyle = f.z === 2 ? 'rgba(255,255,255,.72)' : f.z ? 'rgba(255,255,255,.95)' : 'rgba(205,225,250,.95)'; x.beginPath(); x.arc(f.x, f.y, f.r, 0, 7); x.fill(); if (f.z) { x.strokeStyle = 'rgba(150,180,225,.35)'; x.lineWidth = 1; x.stroke(); }
+    }
+    if (this.flash > 0) { x.fillStyle = `rgba(255,255,255,${this.flash * 4})`; x.fillRect(0, 0, MW, MH); }
+    this.pops = this.pops.filter(p => (p.t += dt) < 1.1);
+    this.pops.forEach(p => { x.globalAlpha = clamp((1.1 - p.t) * 4, 0, 1); popText(p.s, p.x, p.y - p.t * 46, p.z, p.c, p.t, p.o); }); x.globalAlpha = 1;
+    pill(`距離 ${Math.floor(this.dist)} 公尺｜漲停 ×${this.ups}${this.combo > 1 ? `｜連擊 ×${this.combo}` : ''}`, 10, 8);
+    if (this.state === 'ready') { centerText('大賺出國滑雪去！', 196, 50, '#d32f2f', '#fff'); centerText('Space 或點畫面　出發', 404, 24, '#1565c0', '#fff'); }
+    if (this.state === 'over' && this.ot > 1.25) this.panel(x);
+  },
+  sides(x) {                                                                      // 兩側松樹林、木護欄、燈籠
+    for (let i = Math.floor((this.scr + VIEW + 300) / 46); i * 46 - this.scr > -200; i--) {
+      const d = i * 46 - this.scr, side = i % 2 ? 1 : -1, X = side < 0 ? -95 - hash(i) * 330 : MW + 95 + hash(i) * 330, p = this.pj(X, d); if (p[2] <= 0 || p[0] < -120 || p[0] > MW + 120) continue;
+      x.globalAlpha = clamp((VIEW + 300 - d) / 260, 0, 1); stamp(SK.wood, p[0], p[1], p[2] * (1.15 + hash(i + 7) * 0.7));
+    }
+    x.globalAlpha = 1; x.lineCap = 'round';
+    for (const X of [-26, MW + 26]) for (let i = Math.floor((this.scr + VIEW) / 80); i * 80 - this.scr > -170; i--) {
+      const d = i * 80 - this.scr, a = this.pj(X, d), b = this.pj(X, d + 80), h = 34;
+      for (const r of [0.5, 0.92]) { x.strokeStyle = '#8a5a30'; x.lineWidth = 6 * a[2]; x.beginPath(); x.moveTo(a[0], a[1] - h * r * a[2]); x.lineTo(b[0], b[1] - h * r * b[2]); x.stroke(); x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 2.4 * a[2]; x.beginPath(); x.moveTo(a[0], a[1] - (h * r + 3) * a[2]); x.lineTo(b[0], b[1] - (h * r + 3) * b[2]); x.stroke(); }
+      const lamp = i % 4 === 0, H = lamp ? 78 : 42; x.strokeStyle = '#5f3b1c'; x.lineWidth = 8 * a[2]; x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(a[0], a[1] - H * a[2]); x.stroke();
+      if (lamp) { const y = a[1] - 66 * a[2], q = a[0] + (X < 0 ? 15 : -15) * a[2]; stamp(SK.glow, q, y, a[2] * 1.1); x.fillStyle = '#e5352b'; x.beginPath(); x.ellipse(q, y, 11 * a[2], 14 * a[2], 0, 0, 7); x.fill(); x.fillStyle = '#ffd97a'; x.beginPath(); x.ellipse(q, y, 5 * a[2], 9 * a[2], 0, 0, 7); x.fill(); }
     }
   },
-  crash() {
-    this.state = 'over'; this.ot = 0; this.steer = 0; sfx.thud();
+  item(x, it, t) {
+    const p = this.pj(it.x, it.y - 120), s = p[2] * 0.95; if (s <= 0) return; x.globalAlpha = clamp((VIEW + 120 - it.y) / 160, 0, 1) * (it.y < 90 ? 0.55 : 1);
+    if (it.type !== 'up') stamp(SK[it.type], p[0], p[1], s);
+    else {
+      const bob = Math.sin(t * 5 + it.x) * 6, y = p[1] - (44 + bob) * s; x.fillStyle = 'rgba(170,30,40,.26)'; x.beginPath(); x.ellipse(p[0], p[1], (26 - bob) * s, 7 * s, 0, 0, 7); x.fill();
+      stamp(SK.up, p[0], y, s * (1.02 + Math.sin(t * 7) * 0.05));
+      for (let i = 0; i < 3; i++) { const k = Math.max(0, Math.sin(t * 6 + i * 2.2 + it.x)), X = p[0] + [-26, 24, 6][i] * s, Y = y + [-16, 8, -34][i] * s; x.fillStyle = `rgba(255,236,130,${k})`; x.beginPath(); for (let j = 0; j < 8; j++) { const r = (j % 2 ? 2 : 10 * k) * s, a = j * Math.PI / 4; x.lineTo(X + Math.cos(a) * r, Y + Math.sin(a) * r); } x.fill(); }
+    }
+    x.globalAlpha = 1;
+  },
+  /** 玩家：殘影、滑行、翻滾飛出、倒插雪堆 */
+  rider(x, dt, run, v) {
+    const p = this.pj(this.px, 0), L = this.lean;
+    if (this.state === 'over') {
+      const T = 0.85, k = Math.min(1, this.ot / T), X = p[0] + this.dir * 105 * k, Y = p[1] - Math.sin(k * Math.PI) * 135;
+      x.fillStyle = `rgba(38,66,120,${0.3 - Math.sin(k * Math.PI) * 0.2})`; x.beginPath(); x.ellipse(X, p[1] + 3, 30, 7, 0, 0, 7); x.fill();
+      if (k < 1) { if (Math.random() < 0.7) puff(this.fx, 2, X, Y - 20, { v0: 10, v1: 70, g: 200, life: 0.6, size: 6, colors: ['#fff', '#cfe0f7'] }); x.save(); x.translate(X, Y - 34); x.rotate(this.dir * k * (Math.PI * 5)); x.translate(0, 34); this.skier(x, 0.4 * this.dir); x.restore(); return; }
+      if (!this.landed) { this.landed = 1; puff(this.fx, 40, X, p[1], { a0: -3, a1: -0.14, v0: 60, v1: 260, g: 420, life: 0.9, size: 9, w: 20, colors: ['#fff', '#dbe8fa', '#b9d0ef'] }); }
+      x.save(); x.beginPath(); x.rect(X - 90, 0, 180, p[1] - 8); x.clip(); x.translate(X, p[1] - 58); x.rotate(Math.PI + Math.sin(this.ot * 9) * 0.07); this.skier(x, 0); x.restore();                 // 頭下腳上插進雪堆，腳還在抖
+      const g = x.createLinearGradient(0, p[1] - 36, 0, p[1] + 14); g.addColorStop(0, '#fff'); g.addColorStop(1, '#b4cbec'); x.fillStyle = g; x.beginPath(); x.moveTo(X - 62, p[1] + 14); x.quadraticCurveTo(X - 36, p[1] - 36, X, p[1] - 32); x.quadraticCurveTo(X + 38, p[1] - 36, X + 62, p[1] + 14); x.fill(); return;
+    }
+    if (this.boost > 0) for (const i of [12, 8, 4]) { const h = this.ghost[i]; if (!h) continue; const q = this.pj(h[0], -i * 5); x.globalAlpha = 0.34 - i * 0.02; x.save(); x.translate(q[0], q[1]); x.scale(q[2], q[2]); this.skier(x, h[1]); x.restore(); }   // 加速殘影
+    x.globalAlpha = 1; x.fillStyle = 'rgba(38,66,120,.32)'; x.beginPath(); x.ellipse(p[0] + 12 - L * 8, p[1] + 5, 36, 8, 0, 0, 7); x.fill();
+    if (run) {                                                                    // 壓邊噴雪
+      const e = Math.abs(L), n = Math.random() < 0.35 + e ? 1 + Math.round(e * 3) : 0, dir = L < 0 ? 0 : Math.PI;
+      if (n) puff(this.fx, n, p[0] - L * 14, p[1] + 5, { a0: e > 0.25 ? dir - 0.9 * (L < 0 ? 1 : -1) : -2.6, a1: e > 0.25 ? dir : -0.5, v0: 50, v1: 90 + e * 210 + v * 0.1, g: 420, life: 0.6, size: 4 + e * 4, w: 14, colors: ['#ffffff', '#e4eefc', '#b4cdf0'] });
+    }
+    x.save(); x.translate(p[0], p[1] + (run ? Math.sin(this.scr * 0.09) * 1.4 : 0)); this.skier(x, L); x.restore();
+  },
+  /** Q 版滑雪客（背面視角，頭微轉露出護目鏡）；原點在雙板中間 */
+  skier(x, L) {
+    const t = this.t, look = L < -0.15 ? -1 : 1; x.lineCap = 'round'; x.lineJoin = 'round';
+    for (const s of [-1, 1]) {                                                    // 雙板：左右壓時板頭一起轉
+      x.save(); x.translate(s * 11, 2); x.rotate(L * 0.42); const g = x.createLinearGradient(0, 14, 0, -40); g.addColorStop(0, '#ffb300'); g.addColorStop(1, '#e53935'); x.fillStyle = g; x.strokeStyle = '#7a1420'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(-5.5, 21); x.lineTo(-4, -28); x.quadraticCurveTo(0, -40, 4, -28); x.lineTo(5.5, 21); x.closePath(); x.fill(); x.stroke(); x.restore();
+    }
+    x.rotate(L * 0.36);                                                           // 身體往內側壓
+    x.strokeStyle = '#26324a'; x.lineWidth = 12; x.beginPath(); x.moveTo(-8, -26); x.lineTo(-11 - L * 2, -4); x.moveTo(8, -26); x.lineTo(11 - L * 2, -4); x.stroke(); x.strokeStyle = '#f5f5f5'; x.lineWidth = 9; x.beginPath(); x.moveTo(-14, -2); x.lineTo(-8, -2); x.moveTo(8, -2); x.lineTo(14, -2); x.stroke();
+    for (const s of [-1, 1]) { x.strokeStyle = '#8b95a5'; x.lineWidth = 2.6; x.beginPath(); x.moveTo(s * 28, -32); x.lineTo(s * (36 + L * s * 5), 8); x.stroke(); x.strokeStyle = '#1769c9'; x.lineWidth = 10; x.beginPath(); x.moveTo(s * 15, -45); x.quadraticCurveTo(s * 28, -44, s * 27, -33); x.stroke(); x.fillStyle = '#ffd54a'; x.beginPath(); x.arc(s * 28, -31, 6, 0, 7); x.fill(); }
+    const g = x.createLinearGradient(-20, 0, 20, 0); g.addColorStop(0, '#4aa3ff'); g.addColorStop(1, '#0f55ad'); x.fillStyle = g; x.beginPath(); x.roundRect(-19, -54, 38, 34, 13); x.fill(); x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(-17, -42); x.lineTo(17, -42); x.moveTo(-17, -31); x.lineTo(17, -31); x.stroke();
+    x.fillStyle = '#e53935'; x.beginPath(); x.arc(0, -36, 9.5, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = `900 12px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('漲', 0, -35.5);
+    x.fillStyle = '#f6cda6'; x.beginPath(); x.arc(0, -71, 19, 0, 7); x.fill(); x.fillStyle = '#4a2c17'; x.beginPath(); x.arc(-look * 3, -69, 17.5, 0, 7); x.fill();                 // 大頭＋後腦勺
+    x.fillStyle = '#f6cda6'; x.beginPath(); x.ellipse(look * 13, -67, 7.5, 11, 0, 0, 7); x.fill(); x.fillStyle = 'rgba(255,110,110,.55)'; x.beginPath(); x.arc(look * 14, -60, 3.4, 0, 7); x.fill();
+    x.strokeStyle = '#20242e'; x.lineWidth = 5; x.beginPath(); x.moveTo(-look * 19, -73); x.quadraticCurveTo(0, -68, look * 12, -72); x.stroke(); x.fillStyle = '#20242e'; x.beginPath(); x.roundRect(look > 0 ? 7 : -24, -80, 17, 15, 6); x.fill(); const q = x.createLinearGradient(0, -79, 0, -66); q.addColorStop(0, '#ffe27a'); q.addColorStop(1, '#ff6d3a'); x.fillStyle = q; x.beginPath(); x.roundRect(look > 0 ? 10 : -22, -78, 12, 11, 4); x.fill(); x.fillStyle = 'rgba(255,255,255,.8)'; x.fillRect(look > 0 ? 12 : -20, -76, 4, 3);
+    x.fillStyle = '#e53935'; x.beginPath(); x.arc(0, -78, 19.5, Math.PI, 0); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.roundRect(-21, -82, 42, 8, 4); x.fill(); x.strokeStyle = 'rgba(255,255,255,.6)'; x.lineWidth = 2; x.beginPath(); for (let i = -2; i <= 2; i++) { x.moveTo(i * 7, -84); x.lineTo(i * 4.4, -95); } x.stroke(); x.fillStyle = '#fff'; x.beginPath(); x.arc(-L * 5, -99, 7, 0, 7); x.fill();
+    x.strokeStyle = '#ffc928'; x.lineWidth = 9; x.beginPath(); x.moveTo(-13, -53); x.quadraticCurveTo(0, -48, 13, -53); x.stroke();                                               // 圍巾，尾巴隨風飄
+    for (const j of [0, 1]) { const w = Math.sin(t * 13 + j * 1.4) * 6; x.strokeStyle = j ? '#ffc928' : '#f29a12'; x.lineWidth = 7.5; x.beginPath(); x.moveTo(-7, -51); x.bezierCurveTo(-20 - L * 12, -58 + w, -30 - L * 20, -44 - w + j * 8, -45 - L * 22, -52 + w + j * 10); x.stroke(); }
+  },
+  eat(it) {
+    it.hit = true; this.ups++; this.combo++; this.comboT = 4.5; this.boost = 0.7; const p = this.pj(this.px, 0), n = this.combo; gs.ding(n);
+    puff(this.fx, 46, p[0], p[1] - 50, { v0: 90, v1: 380, g: 330, life: 1, size: 6, colors: ['#ff2f2f', '#ff7a2f', '#ffc928', '#ffe98a', '#d3121f'] });
+    this.pops = []; this.pops.push({ s: '+50 元', x: p[0] + (p[0] > 560 ? -80 : 80), y: p[1] - 70, z: 34, c: '#e53935', o: '#fff', t: 0 }); if (n > 1) this.pops.push({ s: `漲停連擊 x${n}！`, x: MW / 2, y: 178, z: Math.min(64, 42 + n * 4), c: '#ffd21f', o: '#b3121c', t: 0 });
+  },
+  crash(it) {
+    this.state = 'over'; this.ot = 0; this.steer = 0; this.landed = 0; this.shake = 0.15; this.flash = 0.12; this.boost = 0; this.dir = this.px > MW / 2 ? -1 : 1; this.why = CRASH_LINES[it.type]; gs.crash(); wind.stop();
+    try { navigator.vibrate?.(120); } catch (e) {}
+    const p = this.pj(this.px, 0); puff(this.fx, 90, p[0], p[1] - 24, { v0: 60, v1: 400, g: 260, life: 1.1, size: 13, w: 18, colors: ['#ffffff', '#e6effc', '#c4d8f3', '#a9c4ea'] });
     this.bonus = Math.round(this.dist * 2 + this.ups * 50); addCash(this.bonus);
-    if (this.dist >= 300) announce('ski', { m: Math.floor(this.dist), bonus: this.bonus });
+    const day = new Date().toDateString(), m = Math.floor(this.dist); let b = null; try { b = JSON.parse(localStorage.getItem('stockpark.skiDay')); } catch (e) {}
+    this.isBest = !(b?.day === day && b.m >= m); this.best = this.isBest ? m : b.m; try { localStorage.setItem('stockpark.skiDay', JSON.stringify({ day, m: this.best })); } catch (e) {}
+    if (this.dist >= 300) announce('ski', { m, bonus: this.bonus });
+  },
+  panel(x) {
+    const t = this.ot - 1.25, k = popK(t); x.fillStyle = `rgba(15,30,60,${Math.min(0.45, t * 2)})`; x.fillRect(0, 0, MW, MH);
+    x.save(); x.translate(MW / 2, 222); x.scale(k, k); x.fillStyle = '#fffaf0'; x.strokeStyle = '#16a34a'; x.lineWidth = 7; x.beginPath(); x.roundRect(-250, -140, 500, 280, 22); x.fill(); x.stroke();
+    const w = (s, y, z, c) => { x.font = `900 ${z}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = c; x.fillText(s, 0, y); };
+    w(this.why, -98, 31, '#0f8a3c'); w(`這趟滑了 ${Math.floor(this.dist)} 公尺`, -44, 25, '#1f2a3d'); w(`今日最遠 ${this.best} 公尺${this.isBest ? '（新紀錄！）' : ''}`, -10, 18, '#66748c');
+    w(`旅遊獎金 +${this.bonus} 元`, 38, 36, '#d32f2f'); w(`吃到漲停 ${this.ups} 個`, 76, 18, '#66748c'); if (this.ot > 1.65) w('Space 或點畫面　再滑一次', 112, 20, '#1565c0'); x.restore();
   },
 };
 /** 大魚／好成績公告到聊天室（連線時由伺服器廣播） */
 function announce(kind, extra = {}) {
   if (NET.send('flex', { kind, ...extra })) return;
-  if (kind === 'shrimp') sys(`[釣蝦] ${st.avatar.name} 在阿榮釣蝦場釣到黃金大蝦王！`);
+  if (kind === 'shrimp') sys(`[釣蝦] ${st.avatar.name} 在阿榮釣蝦場釣到${extra.gem ? '藍寶石' : '黃金'}大蝦王！`);
   if (kind === 'ski') sys(`[滑雪] ${st.avatar.name} 在北海道滑了 ${extra.m} 公尺，領到旅遊獎金 ${extra.bonus} 元！`);
 }
 
