@@ -454,7 +454,7 @@ const [farMat, farLit, puffMat] = (() => {
   const W = 4096, H = 256, r = seeded(21), lit = [], TAU = Math.PI * 2;
   const wrap = t => { t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return t; };
   const hill = (x, seed, base, amp) => { const u = x / W * TAU; return base + amp * (Math.sin(u * 3 + seed) * 0.4 + Math.sin(u * 7 + seed * 2.3) * 0.28 + Math.abs(Math.sin(u * 11 + seed * 1.7)) * 0.4 + Math.sin(u * 29 + seed) * 0.09 + Math.sin(u * 61 + seed * 3) * 0.04); };
-  const a = wrap(canvasTex(W, H, x => {
+  const a = wrap(canvasTex(W / 2, H / 2, x => { x.scale(0.5, 0.5);
     for (const [seed, base, amp, al] of [[1.2, 96, 60, 0.42], [4.1, 62, 44, 0.55]]) { x.fillStyle = `rgba(255,255,255,${al})`; x.beginPath(); x.moveTo(0, H); for (let i = 0; i <= W; i += 4) x.lineTo(i, H - hill(i, seed, base, amp)); x.lineTo(W, H); x.fill(); }
     x.fillStyle = '#fff'; const b = (X, w, h) => { x.fillRect(X, H - h, w, h); for (let i = 3; i < w - 3; i += 6) for (let j = 5; j < h - 26; j += 7) if (r() < 0.34) lit.push([X + i, H - h + j]); };
     for (let X = 0; X < W - 20;) { const w = 14 + r() * 26, h = 34 + r() * 30 + (r() < 0.12 ? 30 : 0); b(X | 0, w | 0, h | 0); if (r() < 0.2) x.fillRect(X + w / 2, H - h - 9, 1.5, 9); X += w + r() * 10; }
@@ -464,8 +464,8 @@ const [farMat, farLit, puffMat] = (() => {
     }
     x.globalCompositeOperation = 'destination-out'; const g = x.createLinearGradient(0, H - 70, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.9)'); x.fillStyle = g; x.fillRect(0, H - 70, W, 70);        // 底部融進霧氣
   }));
-  const l = wrap(canvasTex(W, H, x => { for (const [X, Y] of lit) { x.fillStyle = r() < 0.75 ? '#ffd890' : '#bfe0ff'; x.fillRect(X, Y, 2.4, 3); } }));
-  const p = wrap(canvasTex(2048, 512, (x, w, h) => {                                // 地平線上一朵朵的積雲
+  const l = wrap(canvasTex(W / 2, H / 2, x => { x.scale(0.5, 0.5); for (const [X, Y] of lit) { x.fillStyle = r() < 0.75 ? '#ffd890' : '#bfe0ff'; x.fillRect(X, Y, 2.4, 3); } }));
+  const p = wrap(canvasTex(1024, 256, x => { const w = 2048, h = 512; x.scale(0.5, 0.5);                                // 地平線上一朵朵的積雲
     const e = document.createElement('canvas').getContext('2d'); e.canvas.width = 640; e.canvas.height = 260;
     for (let i = 0; i < 9; i++) {
       e.globalCompositeOperation = 'source-over'; e.clearRect(0, 0, 640, 260); const L = 110 + r() * 150;
@@ -550,34 +550,34 @@ const dispose = s => { if (!s) return; s.parent?.remove(s); s.material.map?.disp
  * 4. 地面、股市大道
  * =================================================================== */
 const colliders = [];   // {x,z,hw,hd}：角色不能穿過的方塊
-/** 可重複鋪的地面貼圖。px 解析度、draw(x, 尺寸, 亂數) */
-function groundTex(px, seed, draw) { const t = canvasTex(px, px, x => draw(x, px, seeded(seed))); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; }
+/** 可重複鋪的地面貼圖。px 作畫尺寸、draw(x, 尺寸, 亂數)、res 實際解析度（小一點載入快） */
+function groundTex(px, seed, draw, res = px) { const t = canvasTex(res, res, x => { x.scale(res / px, res / px); draw(x, px, seeded(seed)); }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t; }
 /** 邊緣會繞回另一側，拼起來才沒有接縫 */
 const wrapDraw = (px, X, Y, r, f) => { for (const a of [0, px, -px]) for (const b of [0, px, -px]) if (X + a > -r && X + a < px + r && Y + b > -r && Y + b < px + r) f(X + a, Y + b); };
-const speck = (x, px, r, n, cols, s0, s1) => { for (let i = 0; i < n; i++) { x.fillStyle = cols[r() * cols.length | 0]; const s = s0 + r() * (s1 - s0); x.fillRect(r() * px, r() * px, s, s); } };
+const speck = (x, px, r, n, cols, s0, s1) => { for (const c of cols) { x.fillStyle = c; x.beginPath(); for (let i = 0; i < n / cols.length; i++) { const s = s0 + r() * (s1 - s0); x.rect(r() * px, r() * px, s, s); } x.fill(); } };
 const blot = (x, px, r, n, cols, R0, R1) => { for (let i = 0; i < n; i++) { const R = R0 + r() * (R1 - R0), c = cols[r() * cols.length | 0]; wrapDraw(px, r() * px, r() * px, R, (X, Y) => { const g = x.createRadialGradient(X, Y, 0, X, Y, R); g.addColorStop(0, `rgba(${c})`); g.addColorStop(1, `rgba(${c.replace(/[\d.]+$/, '0')})`); x.fillStyle = g; x.fillRect(X - R, Y - R, R * 2, R * 2); }); } };
 const GT = {
   grass: groundTex(1024, 3, (x, px, r) => {
     x.fillStyle = '#74b54a'; x.fillRect(0, 0, px, px); blot(x, px, r, 40, ['70,140,50,.4', '150,195,80,.35', '90,160,60,.4', '165,170,85,.22'], 60, 190);
     x.lineCap = 'round'; const C = ['#4f9436', '#5fa53f', '#86c556', '#9bd367', '#3f8330', '#b4d977'];
-    for (let i = 0; i < 15000; i++) { const X = r() * px, Y = r() * px, l = 5 + r() * 9, a = -1.57 + (r() - 0.5) * 1.5; x.strokeStyle = C[r() * 6 | 0]; x.globalAlpha = 0.35 + r() * 0.45; x.lineWidth = 1 + r() * 1.2; wrapDraw(px, X, Y, 15, (u, v) => { x.beginPath(); x.moveTo(u, v); x.lineTo(u + Math.cos(a) * l, v + Math.sin(a) * l); x.stroke(); }); }
+    for (let j = 0; j < 36; j++) { x.strokeStyle = C[j % 6]; x.globalAlpha = 0.35 + r() * 0.45; x.lineWidth = 1 + r() * 1.2; x.beginPath(); for (let i = 0; i < 330; i++) { const X = r() * px, Y = 14 + r() * (px - 14), l = 5 + r() * 9, a = -1.57 + (r() - 0.5) * 1.5; x.moveTo(X, Y); x.lineTo(X + Math.cos(a) * l, Y + Math.sin(a) * l); } x.stroke(); }
     x.globalAlpha = 1; for (let i = 0; i < 46; i++) { const X = r() * px, Y = r() * px, c = ['#fff8e0', '#ffe066', '#d99a4e', '#c9803a'][r() * 4 | 0]; x.fillStyle = c; x.beginPath(); x.ellipse(X, Y, 3.4, 2.3, r() * 6, 0, 7); x.fill(); }                 // 小白花與落葉
   }),
   road: groundTex(1024, 5, (x, px, r) => {
-    x.fillStyle = '#5b5e66'; x.fillRect(0, 0, px, px); blot(x, px, r, 26, ['40,42,48,.35', '110,112,118,.22', '60,58,56,.3'], 70, 230); speck(x, px, r, 26000, ['#474a51', '#6c6f77', '#7d8087', '#3b3d43', '#8d8b84'], 1, 3.2);
+    x.fillStyle = '#5b5e66'; x.fillRect(0, 0, px, px); blot(x, px, r, 26, ['40,42,48,.35', '110,112,118,.22', '60,58,56,.3'], 70, 230); speck(x, px, r, 14000, ['#474a51', '#6c6f77', '#7d8087', '#3b3d43', '#8d8b84'], 1, 3.2);
         x.lineWidth = 2.4; x.strokeStyle = 'rgba(30,31,35,.7)'; for (let i = 0; i < 7; i++) { let X = 80 + r() * 860, Y = 80 + r() * 700; x.beginPath(); x.moveTo(X, Y); for (let j = 0; j < 9; j++) { X += (r() - 0.5) * 60; Y += r() * 24; x.lineTo(X, Y); } x.stroke(); }
   }),
   walk: groundTex(1024, 9, (x, px, r) => {                                         // 紅灰相間的人行道磚
     x.fillStyle = '#8d8478'; x.fillRect(0, 0, px, px); const w = 128, h = 64;
     for (let j = 0; j < 16; j++) for (let i = -1; i < 8; i++) { const X = i * w + (j % 2) * 64, red = (j % 8 < 2) || (j % 8 === 4 && (i & 1)), v = ((i + 8) % 8 * 31 + j * 57) % 23 / 23 * 16 - 8, c = red ? [190, 108, 84] : [196, 189, 176]; x.fillStyle = `rgb(${c.map(k => k + v | 0)})`; x.fillRect(X + 2, j * h + 2, w - 4, h - 4); x.fillStyle = 'rgba(255,255,255,.16)'; x.fillRect(X + 2, j * h + 2, w - 4, 4); x.fillStyle = 'rgba(0,0,0,.14)'; x.fillRect(X + 2, j * h + h - 7, w - 4, 5); }
     speck(x, px, r, 9000, ['rgba(60,50,45,.25)', 'rgba(255,255,255,.2)'], 1, 3.4); blot(x, px, r, 12, ['70,60,50,.16'], 60, 150);
-  }),
+  }, 512),
   stone: groundTex(1024, 13, (x, px, r) => {                                       // 廣場石板
     x.fillStyle = '#9d937f'; x.fillRect(0, 0, px, px); const s = 256;
     for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const v = r() * 18 - 9, alt = (i + j) % 2; x.fillStyle = `rgb(${(alt ? [214, 204, 182] : [201, 189, 164]).map(k => k + v | 0)})`; x.fillRect(i * s + 3, j * s + 3, s - 6, s - 6); x.fillStyle = 'rgba(255,255,255,.2)'; x.fillRect(i * s + 3, j * s + 3, s - 6, 5); x.fillRect(i * s + 3, j * s + 3, 5, s - 6); x.fillStyle = 'rgba(80,65,40,.2)'; x.fillRect(i * s + 3, j * s + s - 9, s - 6, 6); x.fillRect(i * s + s - 9, j * s + 3, 6, s - 6); }
     for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) wrapDraw(px, i * s, j * s, 50, (X, Y) => { x.fillStyle = '#a8674c'; x.beginPath(); x.moveTo(X, Y - 38); x.lineTo(X + 38, Y); x.lineTo(X, Y + 38); x.lineTo(X - 38, Y); x.fill(); x.strokeStyle = 'rgba(70,50,35,.6)'; x.lineWidth = 4; x.stroke(); });
     speck(x, px, r, 14000, ['rgba(90,75,50,.2)', 'rgba(255,250,235,.28)'], 1, 4); blot(x, px, r, 14, ['110,90,60,.16'], 60, 180);
-  }),
+  }, 512),
   cobble: groundTex(512, 17, (x, px, r) => {                                       // 公園步道卵石
     x.fillStyle = '#b39b6d'; x.fillRect(0, 0, px, px); speck(x, px, r, 6000, ['#a58c60', '#c4ad7d', '#957d54'], 1, 4); const P = [];
     for (let i = 0; i < 1500 && P.length < 130; i++) { const X = r() * px, Y = r() * px, R = 15 + r() * 19; if (P.every(([a, b, c]) => { const dx = Math.min(Math.abs(a - X), px - Math.abs(a - X)), dy = Math.min(Math.abs(b - Y), px - Math.abs(b - Y)); return Math.hypot(dx, dy) > (c + R) * 0.92; })) P.push([X, Y, R]); }
@@ -596,6 +596,7 @@ function pave(w, d, m, unit, x, z, y, seg = 0, tint) {
   if (C) g.setAttribute('color', new THREE.BufferAttribute(C, 3)); return p;
 }
 /** 一種東西很多個，只畫一次。list：[x, y, z, 轉角, 縮放x, y, z, 顏色] */
+const DECO = new THREE.MeshLambertMaterial({ flatShading: true });
 function many(geo, m, list, shadow) {
   const o = new THREE.InstancedMesh(geo, m, list.length), d = new THREE.Object3D(), c = new THREE.Color();
   list.forEach(([x, y, z, r = 0, a = 1, b = a, e = a, col], i) => { d.position.set(x, y, z); d.rotation.set(0, r, 0); d.scale.set(a, b, e); d.updateMatrix(); o.setMatrixAt(i, d.matrix); if (col != null) o.setColorAt(i, c.set(col)); });
@@ -607,8 +608,8 @@ pave(54, 10, GM.road, 8, -33, 0, 0.02); pave(13, 10, GM.road, 8, 12.5, 0, 0.02);
 [-1, 1].forEach(s => { pave(5, 57, GM.walk, 2.6, s * 8.5, -33.5, 0.03); pave(5, 19, GM.walk, 2.6, s * 8.5, 28.5, 0.03); });   // 人行道
 pave(26, 14, GM.stone, 5, 0, 12, 0.03);                                                // 中央廣場（出生點）
 /** 畫在地上的標線、文字（透明底，稍微磨損）。canvas 右＝東、下＝南 */
-function mark(w, d, x, z, draw, { k = 40, y = 0.036, worn = 0.12, rot = 0 } = {}) {
-  const r = seeded(w * 7 + d), t = canvasTex(Math.round(w * k), Math.round(d * k), (c, W, H) => { c.scale(k, k); draw(c); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'destination-out'; for (let i = 0; i < W * H * worn / 40; i++) { c.fillStyle = `rgba(0,0,0,${r() * 0.7})`; const s = 1 + r() * 4; c.fillRect(r() * W, r() * H, s, s); } }); t.anisotropy = 8;
+function mark(w, d, x, z, draw, { k = 30, y = 0.036, worn = 0.12, rot = 0 } = {}) {
+  const r = seeded(w * 7 + d), t = canvasTex(Math.round(w * k), Math.round(d * k), (c, W, H) => { c.scale(k, k); draw(c); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'destination-out'; for (let j = 0; j < 5; j++) { c.fillStyle = `rgba(0,0,0,${0.12 + j * 0.13})`; c.beginPath(); for (let i = 0; i < Math.min(700, W * H * worn / 200); i++) { const s = 1 + r() * 4; c.rect(r() * W, r() * H, s, s); } c.fill(); } }); t.anisotropy = 8;
   const m = flat(w, d, new THREE.MeshLambertMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), x, z, y); m.rotation.z = rot; m.renderOrder = -2; m.userData.noPaint = true; return m;
 }
 const LINE_W = '#f1efe4', LINE_Y = '#f2b92e', zebra = (c, x, y, w, h, vert) => { c.fillStyle = LINE_W; for (let i = 0.3; i < (vert ? h : w) - 0.3; i += 0.95) vert ? c.fillRect(x, y + i, w, 0.5) : c.fillRect(x + i, y, 0.5, h); };
@@ -630,7 +631,7 @@ mark(12, 3, 0, 16, c => { c.strokeStyle = 'rgba(116,72,50,.8)'; c.lineWidth = 0.
   const G = 0xb9b7b0, R = 0xc23b2e, P = [];
   for (const s of [-1, 1]) { for (const [z, d, c] of [[-38, 48, G], [-9.5, 9, R], [24, 10, R], [33.5, 9, G]]) P.push([s * 6.1, 0.05, z, 0, 0.24, 0.17, d, c]); for (const [x, d, c] of [[-38, 44, G], [-13.5, 5, R]]) P.push([x, 0.05, s * 5.1, 0, d, 0.17, 0.24, c]); }
   for (const [a, b] of [[25.9, 13.8], [42.1, 13.8]]) for (const z of [-5, 25]) P.push([a, 0.05, z, 0, b, 0.16, 0.24, G]); for (const [a, b] of [[1.9, 13.8], [18.1, 13.8]]) for (const x of [19, 49]) P.push([x, 0.05, a, 0, 0.24, 0.16, b, G]);
-  many(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), P);
+  many(new THREE.BoxGeometry(1, 1, 1), DECO, P);
   const t = groundTex(64, 2, x => { x.fillStyle = '#e2ad2c'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#f7cf5c'; for (const i of [8, 24, 40, 56]) x.fillRect(i - 4, 5, 7, 54); }), m = new THREE.MeshLambertMaterial({ map: t }); [-1, 1].forEach(s => pave(0.5, 57, m, 0.5, s * 7.3, -33.5, 0.034));
 }
 
@@ -5145,18 +5146,18 @@ let uiT = 0, netT = 0;
   const tuft = new THREE.BufferGeometry(); for (const [k, a] of [['position', V], ['normal', N], ['color', C]]) tuft.setAttribute(k, new THREE.Float32BufferAttribute(a, 3));
   many(tuft, new THREE.MeshLambertMaterial({ vertexColors: true }), spots(900, 0.2).map(([x, z]) => { const s = R(0.7, 1.5); return [x, 0.03, z, R(0, 6), s, R(0.7, 1.4), s]; }));
   const F = []; for (const [x, z] of spots(34, 0.8)) { const c = pick([0xffffff, 0xffe14a, 0xff8fb8, 0xb995ff]); for (let i = 0; i < 6; i++) { const X = x + R(-0.6, 0.6), Z = z + R(-0.6, 0.6); if (free(X, Z, 0.2)) F.push([X, R(0.17, 0.3), Z, R(0, 6), 1, 0.6, 1, c]); } }
-  many(new THREE.IcosahedronGeometry(0.075, 0), new THREE.MeshLambertMaterial(), F);
-  many(new THREE.IcosahedronGeometry(0.3, 0), new THREE.MeshLambertMaterial({ flatShading: true }), spots(46, 0.6).filter(([x]) => x < 18 || x > 50).map(([x, z]) => [x, 0.05, z, R(0, 6), R(0.5, 1.3), R(0.4, 0.9), R(0.5, 1.3), pick([0x9a968c, 0x86837c, 0xb0aa9c])]), true);
+  many(new THREE.IcosahedronGeometry(0.075, 0), DECO, F);
+  many(new THREE.IcosahedronGeometry(0.3, 0), DECO, spots(46, 0.6).filter(([x]) => x < 18 || x > 50).map(([x, z]) => [x, 0.05, z, R(0, 6), R(0.5, 1.3), R(0.4, 0.9), R(0.5, 1.3), pick([0x9a968c, 0x86837c, 0xb0aa9c])]), true);
   const T = []; for (let i = 0; i < 900 && T.length < 170; i++) { const a = R(0, 6.283), d = R(62, 150), x = 5 + Math.cos(a) * d, z = -15 + Math.sin(a) * d; if (!(x > -66 && x < 88 && z > -84 && z < 46)) T.push([x, z, R(1.2, 2.5), R(0, 6)]); }     // 地圖外圍的樹林，遮住空蕩蕩的地平線
-  many(new THREE.CylinderGeometry(0.2, 0.3, 2, 6), new THREE.MeshLambertMaterial({ color: 0x7a5230 }), T.map(([x, z, s]) => [x, s, z, 0, s]));
-  many(new THREE.IcosahedronGeometry(1.7, 1), new THREE.MeshLambertMaterial({ flatShading: true }), T.map(([x, z, s, a]) => [x, 3 * s, z, a, s, s * 0.95, s, pick([0x3f8f45, 0x4fa04a, 0x357c3e, 0x6aa84c])]));
+  many(new THREE.CylinderGeometry(0.2, 0.3, 2, 6), DECO, T.map(([x, z, s]) => [x, s, z, 0, s, s, s, 0x7a5230]));
+  many(new THREE.IcosahedronGeometry(1.7, 1), DECO, T.map(([x, z, s, a]) => [x, 3 * s, z, a, s, s * 0.95, s, pick([0x3f8f45, 0x4fa04a, 0x357c3e, 0x6aa84c])]));
   // 大道與橫街路燈：發光的燈頭＋地上的光圈（不用真的光源，手機也跑得動）
   const L = []; for (const z of [-56, -45, -34, -23, -12]) L.push([-6.75, z, 0], [6.75, z, Math.PI]); for (const x of [-20, -34, -48]) L.push([x, -5.7, -Math.PI / 2]); L.push([12.4, 18.2, Math.PI], [-12.4, 6, 0], [51.5, -5.7, -Math.PI / 2]);
-  const steel = new THREE.MeshLambertMaterial({ color: 0x3d4650 }), at = (d, y) => L.map(([x, z, a]) => [x + Math.cos(a) * d, y, z - Math.sin(a) * d, a]);
+  const steel = DECO, at = (d, y) => L.map(([x, z, a]) => [x + Math.cos(a) * d, y, z - Math.sin(a) * d, a, 1, 1, 1, 0x3d4650]);
   many(new THREE.CylinderGeometry(0.07, 0.12, 5.4, 8), steel, at(0, 2.7), true); many(new THREE.BoxGeometry(1.5, 0.09, 0.09), steel, at(0.7, 5.35)); many(new THREE.BoxGeometry(0.75, 0.13, 0.3), steel, at(1.3, 5.33));
-  const bulb = new THREE.MeshBasicMaterial({ color: 0xffffff }); sky.bulbs.push(bulb); many(new THREE.BoxGeometry(0.62, 0.05, 0.24), bulb, at(1.3, 5.24));
+  const bulb = new THREE.MeshBasicMaterial({ color: 0xffffff }); sky.bulbs.push(bulb); many(new THREE.BoxGeometry(0.62, 0.05, 0.24), bulb, at(1.3, 5.24).map(q => q.slice(0, 4)));
   const pool = canvasTex(128, 128, (x) => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,205,130,1)'); g.addColorStop(0.45, 'rgba(255,180,95,.42)'); g.addColorStop(1, 'rgba(255,160,70,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); }), pm = new THREE.MeshBasicMaterial({ map: pool, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  many(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2), pm, at(1.5, 0.05)).renderOrder = -1; sky.glows.push([pm, 0.95]);
+  many(new THREE.PlaneGeometry(10, 10).rotateX(-Math.PI / 2), pm, at(1.5, 0.05).map(q => q.slice(0, 4))).renderOrder = -1; sky.glows.push([pm, 0.95]);
   L.forEach(([x, z]) => colliders.push({ x, z, hw: 0.12, hd: 0.12 }));
 }
 function loop() {
