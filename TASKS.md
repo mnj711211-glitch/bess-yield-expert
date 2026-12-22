@@ -27,6 +27,7 @@
 | 5b | 台股大公園 Online：多空對決漆彈射擊（漆彈槍、漆漬物件池、染色、多空計分、連線同步） | Claude | 改 stock-city/park-online.html、server/server.js；進公園或擂台按 G 拿槍，左鍵／Space 射、Q 換色；手機從「功能」拿槍、按「射擊」 |
 | 5c | 台股大公園 Online：睡公園掛網賺津貼（伺服器計時、4 種睡眠裝備、斷線補發、路人接濟） | Claude | 改 stock-city/park-online.html、server/；進公園按「鋪紙箱睡覺」或點長椅／空地，醒來領津貼 |
 | 5d | 台股大公園 Online：滑雪場＋釣蝦場畫面、特效、音效升級，戰利品圖鑑 | Claude | 改 stock-city/park-online.html、server/server.js；到公園東側玩兩個小遊戲，右上角可靜音 |
+| 5e | 台股大公園 Online：保夾機＋香腸伯十八啦畫面、手感、音效升級 | Claude | 改 stock-city/park-online.html；到公園玩兩個小遊戲，右上角可靜音 |
 
 ## 完成
 
