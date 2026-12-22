@@ -38,7 +38,7 @@
   <span>錢包 <b id="sbCash" class="text-amber-300">0</b> 元</span>
   <span id="sbNet" class="text-slate-300">單機模式</span>
   <button id="sndBtn" type="button" aria-pressed="false" class="px-2 rounded bg-white/15 hover:bg-white/30">🔇 音效關</button>
-  <span class="fine-only text-slate-300">WASD 移動 · E 互動 · Space 揮拳 · M 撒錢 · C 超跑 · V 雞排 · R 暴發戶 · B 抽菸 · N 喝酒</span>
+  <span class="fine-only text-slate-300">WASD 移動 · E 互動 · Space 揮拳 · M 撒錢 · C 超跑 · V 雞排 · R 暴發戶 · B 抽菸 · N 喝酒 · F 翻桌</span>
   <button id="bChat" class="ml-auto btn80 text-sm">里民活動中心</button>
 </div>
 
@@ -92,6 +92,7 @@
     <canvas id="miniCv" width="720" height="440" class="w-full rounded-xl bg-black touch-none select-none" aria-label="小遊戲畫面"></canvas>
     <div class="flex items-center gap-2 mt-2">
       <p id="miniHelp" class="text-sm text-slate-300 flex-1"></p>
+      <div id="miniAct" class="flex flex-wrap gap-2 justify-end"></div>
       <div id="miniPad" class="hidden gap-2">
         <button data-pad="-1" class="w-16 h-12 rounded-lg bg-white/20 text-2xl font-bold touch-none" aria-label="往左">◀</button>
         <button data-pad="1" class="w-16 h-12 rounded-lg bg-white/20 text-2xl font-bold touch-none" aria-label="往右">▶</button>
@@ -1163,10 +1164,11 @@ function openMini(game) {
   keys.clear(); joy.x = joy.y = 0; mini = game; mini.t = 0;
   $('miniTitle').textContent = game.title; $('miniHelp').textContent = game.help; addCash(0);
   $('miniPad').classList.toggle('hidden', !game.pad); $('miniPad').classList.toggle('flex', !!game.pad);
-  $('mini').classList.remove('hidden'); game.start();
+  $('miniAct').innerHTML = ''; $('mini').classList.remove('hidden'); game.start();
 }
 function closeMini() { if (!mini) return; mini.end?.(); mini = null; keys.clear(); $('mini').classList.add('hidden'); }
 $('miniClose').addEventListener('click', closeMini);
+$('miniAct').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) mini?.act?.(b.dataset.act); });
 mcv.addEventListener('pointerdown', e => { const r = mcv.getBoundingClientRect(); mini?.tap?.((e.clientX - r.left) / r.width * MW, e); });
 mcv.addEventListener('pointerup', () => mini?.release?.());
 mcv.addEventListener('pointercancel', () => mini?.release?.());
@@ -1393,6 +1395,363 @@ const shopOpen = () => !$('shop').classList.contains('hidden');
 document.querySelectorAll('[data-shop]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.shop; if (k === 'smoke') smokeNow(); else if (k === 'drink') drinkNow(); else closeShop(); }));
 /** 醉拳：微醺時打中，接下來 0.7 秒內的傷害數字 2 倍 */
 let critUntil = 0;
+
+/* ===================================================================
+ * 8e. KUSO 小遊戲：香腸伯「十八啦」、韭菜公廟擲筊問明牌
+ * =================================================================== */
+const SAUSAGE = { x: 58, z: 30 };                      // 香腸攤（休閒娛樂區北側，攤位朝西）
+const TEMPLE = { x: 34, z: 31.5 };                     // 韭菜公廟（公園北側，廟門朝南對著公園）
+const sausageSpot = { x: SAUSAGE.x - 2.6, z: SAUSAGE.z }, templeSpot = { x: TEMPLE.x, z: TEMPLE.z - 5 };
+let sausageBoss = null;                                // 香腸伯 NPC（建完角色系統後才生成）
+const grillSmoke = [];                                 // 會冒煙的位置（烤架、香爐）
+{ // 香腸攤：紅白大陽傘、烤架炭火、一排香腸、碗公骰子、招牌
+  const g = new THREE.Group(); g.position.set(SAUSAGE.x, 0, SAUSAGE.z); g.rotation.y = -Math.PI / 2; scene.add(g);
+  flat(9, 7, 0xcfc6ae, SAUSAGE.x - 1, SAUSAGE.z, 0.031);
+  box(2.4, 1.0, 1.0, 0xb0b5bb, 0, 0.5, 0, g);                                           // 不鏽鋼推車
+  [[-1, -0.4], [1, -0.4]].forEach(([x, z]) => { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.12, 12), mat(0x222222)); w.rotation.z = Math.PI / 2; w.position.set(x * 1.1, 0.22, z); g.add(w); });
+  box(2.0, 0.18, 0.8, 0x1a1a1a, 0, 1.1, 0, g);                                          // 烤架
+  box(1.9, 0.05, 0.7, new THREE.MeshBasicMaterial({ color: 0xff5a1a }), 0, 1.2, 0, g);    // 炭火
+  for (let i = 0; i < 6; i++) { const s = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.42, 4, 8), lam(0xa0291f, { emissive: 0x3a0800 })); s.rotation.x = Math.PI / 2; s.position.set(-0.75 + i * 0.3, 1.3, 0); g.add(s); }
+  const sign = canvasTex(512, 128, (x, w, h) => { x.fillStyle = '#c62828'; x.fillRect(0, 0, w, h); x.fillStyle = '#ffe14a'; x.font = `900 60px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('香腸伯 十八啦', w / 2, 58); x.fillStyle = '#fff'; x.font = `bold 26px ${FONT}`; x.fillText('烤香腸・比大小・贏了送大香腸', w / 2, 106); });
+  const sp = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 0.58), new THREE.MeshBasicMaterial({ map: sign })); sp.position.set(0, 0.55, 0.51); g.add(sp);
+  box(0.06, 2.8, 0.06, 0x888888, 1.3, 1.4, -0.2, g);                                   // 大陽傘
+  const um = canvasTex(256, 64, (x, w, h) => { for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#fff' : '#d32f2f'; x.fillRect(i * 32, 0, 32, h); } });
+  const umb = new THREE.Mesh(new THREE.ConeGeometry(1.9, 0.7, 16, 1, true), lam(0xffffff, { map: um, side: THREE.DoubleSide })); umb.position.set(1.3, 2.9, -0.2); umb.castShadow = true; g.add(umb);
+  box(1.1, 0.7, 1.1, 0xd32f2f, -2.0, 0.35, 0.6, g);                                    // 小桌＋碗公骰子
+  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), lam(0xfafafa, { side: THREE.DoubleSide })); bowl.position.set(-2.0, 1.1, 0.6); g.add(bowl);
+  for (let i = 0; i < 4; i++) box(0.1, 0.1, 0.1, 0xffffff, -2.12 + (i % 2) * 0.22, 0.82, 0.5 + (i >> 1) * 0.2, g);
+  [[-2.0, 1.6], [-3.0, 0.6]].forEach(([x, z]) => box(0.45, 0.4, 0.45, 0xd32f2f, x, 0.2, z, g));
+  const warm = new THREE.PointLight(0xff8a3a, 10, 5, 1.5); warm.position.set(0, 1.8, 0.4); g.add(warm);
+  grillSmoke.push({ x: SAUSAGE.x, y: 1.5, z: SAUSAGE.z, t: 0, every: 0.5, color: 0xdddddd });
+  colliders.push({ x: SAUSAGE.x, z: SAUSAGE.z, hw: 0.6, hd: 1.3 }, { x: SAUSAGE.x - 0.6, z: SAUSAGE.z - 2.0, hw: 0.6, hd: 0.6 });
+}
+{ // 韭菜公廟：紅牆、燕尾脊屋頂、匾額、韭菜公神像、香爐、紅燈籠
+  const g = new THREE.Group(); g.position.set(TEMPLE.x, 0, TEMPLE.z); g.rotation.y = Math.PI; scene.add(g);   // 本地 +z 為廟門（朝南）
+  box(7.4, 0.4, 5.6, 0x9e9e9e, 0, 0.2, 0, g);                                           // 石台
+  box(6.6, 3.2, 0.3, 0xb71c1c, 0, 2.0, -2.4, g);                                        // 後牆
+  [-1, 1].forEach(sx => box(0.3, 3.2, 4.8, 0xb71c1c, sx * 3.2, 2.0, 0, g));               // 側牆
+  [-2.4, 2.4].forEach(x => { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 3.2, 12), lam(0xd32f2f)); p.position.set(x, 2.0, 2.3); p.castShadow = true; g.add(p); });
+  const roofM = lam(0xe8732a);
+  [-1, 1].forEach(sz => { const r = box(7.8, 0.2, 3.4, roofM, 0, 4.15, sz * 1.35, g); r.rotation.x = -sz * 0.42; });
+  box(7.0, 0.3, 0.3, 0xd84315, 0, 4.85, 0, g);                                          // 屋脊
+  [-1, 1].forEach(sx => { const t = box(1.0, 0.22, 0.22, 0xd84315, sx * 3.85, 5.05, 0, g); t.rotation.z = sx * 0.55; });   // 燕尾
+  const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), GOLD()); pearl.position.set(0, 5.25, 0); g.add(pearl);
+  const plaque = canvasTex(256, 96, (x, w, h) => { x.fillStyle = '#1a1a1a'; x.fillRect(0, 0, w, h); x.strokeStyle = '#ffc93c'; x.lineWidth = 6; x.strokeRect(4, 4, w - 8, h - 8); x.fillStyle = '#ffc93c'; x.font = `900 52px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('韭菜公廟', w / 2, h / 2 + 2); });
+  const pq = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.95), new THREE.MeshBasicMaterial({ map: plaque })); pq.position.set(0, 3.55, 2.46); g.add(pq);
+  box(2.8, 0.9, 1.0, 0x8d1c1c, 0, 0.85, -1.4, g);                                       // 供桌
+  const god = new THREE.Group(); god.position.set(0, 1.3, -1.6); g.add(god);              // 韭菜公神像
+  const gm = GOLD();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 0.9, 12), gm); body.position.y = 0.45; god.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 10), lam(0xf3cba6)); head.position.y = 1.1; god.add(head);
+  box(0.36, 0.1, 0.04, 0x111111, 0, 1.14, 0.24, god);
+  for (let i = -2; i <= 2; i++) { const l = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.6, 5), lam(0x43a047)); l.position.set(i * 0.09, 1.55, 0); l.rotation.z = i * 0.22; god.add(l); }
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.04, 8, 24), new THREE.MeshBasicMaterial({ color: 0xffe066 })); halo.position.set(0, 1.15, -0.15); god.add(halo);
+  const burner = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.4, 0.5, 14), lam(0x8d6e3f, { emissive: 0x201400 })); burner.position.set(0, 0.65, 3.6); g.add(burner);   // 香爐
+  for (let i = -1; i <= 1; i++) { box(0.03, 0.6, 0.03, 0xc62828, i * 0.12, 1.15, 3.6, g); box(0.05, 0.05, 0.05, new THREE.MeshBasicMaterial({ color: 0xff7a2a }), i * 0.12, 1.46, 3.6, g); }
+  [-1.6, 1.6].forEach(x => { const l = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), new THREE.MeshLambertMaterial({ color: 0xe53935, emissive: 0x5a0000 })); l.scale.y = 1.25; l.position.set(x, 3.0, 2.45); g.add(l); box(0.3, 0.08, 0.3, 0xffc93c, x, 3.42, 2.45, g); });
+  const lit = new THREE.PointLight(0xffb060, 14, 8, 1.5); lit.position.set(0, 2.6, 0.5); g.add(lit);
+  grillSmoke.push({ x: TEMPLE.x, y: 1.5, z: TEMPLE.z - 3.6, t: 0, every: 0.7, color: 0xf2f2f2 });
+  colliders.push({ x: TEMPLE.x, z: TEMPLE.z + 2.4, hw: 3.4, hd: 0.3 }, { x: TEMPLE.x - 3.2, z: TEMPLE.z, hw: 0.3, hd: 2.5 }, { x: TEMPLE.x + 3.2, z: TEMPLE.z, hw: 0.3, hd: 2.5 },
+                 { x: TEMPLE.x, z: TEMPLE.z + 1.4, hw: 1.5, hd: 0.6 }, { x: TEMPLE.x, z: TEMPLE.z - 3.6, hw: 0.5, hd: 0.5 });
+}
+
+/* ---------- 角色特效：大香腸、蒜頭綠油精、神明金光、雷劈爆炸頭 ---------- */
+const SAUSAGE_SEC = 60, GARLIC_SEC = 10, BLESS_SEC = 6, ZAP_SEC = 5;
+const mouthV = new THREE.Vector3(), charMat = new THREE.MeshLambertMaterial({ color: 0x1b1b1b });
+function startSausage(ch) {
+  ch.sausageT = SAUSAGE_SEC;
+  if (!ch.sausage) {
+    const g = new THREE.Group(); g.position.set(0, -0.72, 0.06); g.rotation.x = -1.2; ch.armR.add(g);
+    box(0.03, 0.4, 0.03, 0xd9c49a, 0, -0.15, 0, g);                                       // 竹籤
+    const s = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.62, 6, 10), new THREE.MeshLambertMaterial({ color: 0xd62020, emissive: 0x7a0000 })); s.position.y = -0.65; g.add(s);
+    const l = new THREE.PointLight(0xff2020, 6, 3.5, 1.5); l.position.y = -0.6; g.add(l);
+    ch.sausage = g;
+  }
+  ch.sausage.visible = true; ch.prop.visible = false; say(ch, '漲停大香腸到手！', 3);
+}
+function startGarlic(ch) { ch.garlicT = GARLIC_SEC; ch.gpT = 0; say(ch, '蒜頭配綠油精…嘴巴綠油油', 4); }
+function startBless(ch) {
+  ch.blessT = BLESS_SEC; ch.bsT = 0;
+  if (!ch.blessLight) { ch.blessLight = new THREE.PointLight(0xffd54f, 0, 8, 1.4); ch.blessLight.position.y = 3; ch.root.add(ch.blessLight); }
+  say(ch, '神明加持！準備 All in', 4);
+}
+/** 天上劈一道閃電到 (x, z) */
+function lightning(x, z) {
+  let p = new THREE.Vector3(x + rnd(-2, 2), 24, z + rnd(-2, 2));
+  for (let i = 1; i <= 8; i++) {
+    const q = i === 8 ? new THREE.Vector3(x, 1.2, z) : new THREE.Vector3(x + rnd(-1.4, 1.4), 24 - i * 2.85, z + rnd(-1.4, 1.4));
+    const m = new THREE.MeshBasicMaterial({ color: 0xeaf4ff, transparent: true });
+    const o = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, p.distanceTo(q)), m); o.position.copy(p).lerp(q, 0.5); o.lookAt(q); scene.add(o);
+    fx.push({ o, t: 0, life: 0.45, up() { m.opacity = Math.random() < 0.5 ? 1 : 0.3; } });
+    p = q;
+  }
+  const fl = new THREE.PointLight(0xcfe3ff, 400, 40, 1.2); fl.position.set(x, 6, z); scene.add(fl); setTimeout(() => scene.remove(fl), 260);
+  burst(x, 0.5, z, { colors: [0xfff59d, 0xffffff, 0x90caf9], n: 22, speed: 6, life: 0.6 });
+  sfx.thunder();
+}
+/** 被雷劈：全身焦黑＋爆炸頭，原地躺平 5 秒 */
+function startZap(ch) {
+  const R = ch.root.position; lightning(R.x, R.z);
+  ch.zapT = ZAP_SEC;
+  ch.pose.traverse(o => { if (o.isMesh && !o.userData.orig) { o.userData.orig = o.material; o.material = charMat; } });
+  if (!ch.afro) {
+    ch.afro = new THREE.Group(); ch.afro.position.set(0, 2.15, 0); ch.pose.add(ch.afro);
+    for (let i = 0; i < 9; i++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(rnd(0.2, 0.3), 0), mat(0x111111)); b.position.set(rnd(-0.32, 0.32), rnd(0, 0.28), rnd(-0.3, 0.3)); ch.afro.add(b); }
+  }
+  ch.afro.visible = true; ch.hat.visible = false;
+  ch.pose.rotation.x = -Math.PI / 2; ch.pose.position.set(0, 0.3, 1.05);
+  say(ch, '被雷劈到爆炸頭…', 4);
+  if (ch === me) { mode = 'zap'; keys.clear(); }
+}
+function endZap(ch) {
+  ch.pose.traverse(o => { if (o.userData.orig) { o.material = o.userData.orig; delete o.userData.orig; } });
+  if (ch.afro) ch.afro.visible = false; ch.hat.visible = true;
+  ch.pose.rotation.x = 0; ch.pose.position.set(0, 0, 0);
+  if (ch === me && mode === 'zap') mode = 'walk';
+}
+/** 每幀：各角色的 KUSO 特效（animChar 會呼叫） */
+function kusoChar(ch, dt) {
+  if (ch.sausageT > 0) {
+    ch.sausageT -= dt; ch.sausage.visible = !ch.weaponId;
+    if (ch.sausageT <= 0) { ch.sausage.visible = false; ch.prop.visible = !ch.weaponId; }
+  }
+  if (ch.garlicT > 0) {
+    ch.garlicT -= dt; ch.gpT -= dt;
+    if (ch.gpT <= 0) {
+      ch.gpT = 0.3; ch.pose.localToWorld(mouthV.set(0, 1.76, 0.3));
+      const m = new THREE.MeshBasicMaterial({ color: pick([0x22c55e, 0x16a34a, 0x86efac]), transparent: true, opacity: 0.7, depthWrite: false });
+      const o = new THREE.Mesh(puffGeo, m); o.position.copy(mouthV); scene.add(o);
+      const f = new THREE.Vector3(Math.sin(ch.root.rotation.y), 0.4, Math.cos(ch.root.rotation.y));
+      fx.push({ o, t: 0, life: 1.6, up(dt) { o.position.addScaledVector(f, dt * 1.2); o.scale.setScalar(0.7 + this.t * 1.5); m.opacity = 0.7 * (1 - this.t / 1.6); } });
+    }
+  }
+  if (ch.blessT > 0) {
+    ch.blessT -= dt; ch.bsT -= dt;
+    ch.blessLight.intensity = 40 * Math.min(1, ch.blessT);
+    if (ch.bsT <= 0) { ch.bsT = 0.1; const R = ch.root.position; burst(R.x + rnd(-0.5, 0.5), R.y + ch.topY + 0.3, R.z + rnd(-0.5, 0.5), { colors: [0xffd700, 0xfff59d, 0xffffff], n: 2, speed: 1.2, life: 1, grav: -2, size: 0.6 }); }
+    if (ch.blessT <= 0) ch.blessLight.intensity = 0;
+  }
+  if (ch.zapT > 0) {
+    ch.zapT -= dt;
+    if (Math.random() < dt * 3) { const R = ch.root.position; smoke(R.x, R.y + 0.6, R.z, 0x333333); }
+    if (ch.zapT <= 0) endZap(ch);
+  }
+}
+/** 每幀：烤架、香爐冒煙、香腸伯招呼客人 */
+function kusoTick(dt) {
+  for (const s of grillSmoke) if ((s.t -= dt) <= 0) {
+    s.t = s.every; const m = new THREE.MeshBasicMaterial({ color: s.color, transparent: true, opacity: 0.45, depthWrite: false });
+    const o = new THREE.Mesh(puffGeo, m); o.position.set(s.x + rnd(-0.3, 0.3), s.y, s.z + rnd(-0.3, 0.3)); scene.add(o);
+    fx.push({ o, t: 0, life: 2.6, up(dt) { o.position.y += 0.7 * dt; o.position.x += 0.15 * dt; o.scale.setScalar(0.8 + this.t); m.opacity = 0.45 * (1 - this.t / 2.6); } });
+  }
+  if (sausageBoss) {
+    animChar(sausageBoss.ch, dt, false);
+    if ((sausageBoss.talk -= dt) <= 0) { sausageBoss.talk = rnd(9, 16); if (dist2(pos, SAUSAGE.x, SAUSAGE.z) < 14) say(sausageBoss.ch, pick(['烤香腸喔～來比一把！', '十八啦！西巴拉！', '少年仔，今天有賺沒？', '贏了送漲停大香腸！']), 3); }
+  }
+}
+function spawnSausageBoss() {
+  const ch = makeChar({ name: '香腸伯', shirt: SHIRTS[6], style: 'tee', hat: 'none', prop: 'none', title: '' });
+  ch.root.position.set(SAUSAGE.x + 1.0, 0, SAUSAGE.z - 0.4); ch.root.rotation.y = -Math.PI / 2;
+  box(0.74, 0.5, 0.04, 0x1e3a8a, 0, 1.05, 0.21, ch.pose);                                 // 藍色圍裙
+  box(0.56, 0.12, 0.52, 0xffffff, 0, 2.18, 0, ch.pose);                                   // 白頭巾
+  sausageBoss = { ch, talk: 3 };
+}
+/** 香腸伯被扁：飄傷害字＋喊痛 */
+function bossHit() {
+  if (!sausageBoss) return;
+  const R = sausageBoss.ch.root.position;
+  damageText(R.x, 2.8, R.z, '-9999'); wordText(R.x, 2.8, R.z, '翻桌！'); redFlash(R.x, 1.6, R.z);
+  sausageBoss.ch.punchT = 0.4; say(sausageBoss.ch, '哎唷喂！好啦好啦算你贏', 3); sfx.clang();
+}
+
+/* ---------- 聊天室公告（單機時自己顯示；連線時由伺服器廣播） ---------- */
+const nameOf = code => STOCKS_DATA.find(s => s.code === code)?.name ?? code;
+function kusoMsg(kind, code) {
+  const n = st.avatar.name;
+  return {
+    sausage: `[十八啦] ${n} 贏了香腸伯，拿到紅通通大香腸！`, garlic: `${n} 輸給香腸伯，被逼吃蒜頭配綠油精，嘴巴綠油油…`,
+    flip: `[翻桌] ${n} 抓到香腸伯出老千，拿折疊椅扁老闆！`, bless: `[神明加持] ${n} 擲出聖杯，準備 All in ${nameOf(code)}！`,
+    laugh: `${n} 問 ${nameOf(code)} 擲出笑杯，韭菜公：你買的時候就註定套牢了還問`, zap: `[雷劈] ${n} 問 ${nameOf(code)} 擲出陰杯，被雷劈成爆炸頭！`,
+  }[kind];
+}
+function kuso(kind, code) { if (!NET.send('flex', { kind, code })) sys(kusoMsg(kind, code)); }
+
+/* ---------- 🎲 香腸伯「十八啦」：四顆骰子比大小 ---------- */
+/** 計點：四顆一樣＝一色；有一對＝另外兩顆相加（兩對取大）；其他無點重擲 */
+function score18(d) {
+  const c = {}; d.forEach(v => c[v] = (c[v] ?? 0) + 1);
+  const ks = Object.keys(c).map(Number);
+  if (ks.length === 1) return { rank: 100 + d[0], text: `一色 ${d[0]}！` };
+  const pairs = ks.filter(k => c[k] === 2);
+  if (pairs.length === 2) { const p = Math.max(...pairs) * 2; return { rank: p, pts: p, text: p === 12 ? '十八啦！西巴拉！' : `${p} 點` }; }
+  if (pairs.length === 1 && ks.length === 3) { const p = d.filter(v => v !== pairs[0]).reduce((a, b) => a + b, 0); return { rank: p, pts: p, text: p === 12 ? '十八啦！西巴拉！' : p === 3 ? 'BG（逼機）…' : `${p} 點` }; }
+  return null;
+}
+function roll18() { for (;;) { const d = Array.from({ length: 4 }, () => 1 + Math.floor(Math.random() * 6)); const s = score18(d); if (s) return { d, s }; } }
+function drawDie(x, cx, cy, size, v, rot = 0) {
+  x.save(); x.translate(cx, cy); x.rotate(rot);
+  x.fillStyle = '#fffdf6'; x.strokeStyle = '#999'; x.lineWidth = 2; x.beginPath(); x.roundRect(-size / 2, -size / 2, size, size, size * 0.18); x.fill(); x.stroke();
+  const P = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] }[v];
+  x.fillStyle = v === 1 || v === 4 ? '#d32f2f' : '#1a1a1a';
+  P.forEach(([a, b]) => { x.beginPath(); x.arc(a * size * 0.26, b * size * 0.26, v === 1 ? size * 0.14 : size * 0.085, 0, Math.PI * 2); x.fill(); });
+  x.restore();
+}
+const sausageGame = {
+  title: '🎲 香腸伯 十八啦', help: 'Space 或點畫面擲骰，一把 50 元。有一對＝另外兩顆相加，12 點叫「十八啦」，3 點是「BG」，四顆一樣「一色」最大。抓到老闆出老千按 F（或聊天室打「翻桌」）扁他！',
+  bet: 50, cheatUntil: 0,
+  start() { this.state = 'ready'; this.msg = '少年仔，來一把？一把 50 元！'; this.p = null; this.b = null; this.cheat = null; this.paint(); },
+  paint() { $('miniAct').innerHTML = `<button data-act="roll" class="px-3 h-10 rounded-lg bg-amber-500 text-slate-900 font-bold">🎲 擲骰 <kbd class="fine-only text-xs opacity-70">Space</kbd></button>` + (this.canFlip() ? `<button data-act="flip" class="px-3 h-10 rounded-lg bg-red-600 font-bold animate-pulse">🪑 拿折疊椅扁老闆 <kbd class="fine-only text-xs opacity-80">F</kbd></button>` : ''); },
+  canFlip() { return !!this.cheat && !this.flipped && performance.now() < this.cheatUntil; },
+  act(a) { if (a === 'roll') this.action(); if (a === 'flip') this.flip(); },
+  key(code) { if (code === 'KeyF') this.flip(); },
+  tap() { this.action(); },
+  action() {
+    if (!(this.state === 'ready' || (this.state === 'result' && this.rt > 0.5) || this.state === 'flipdone')) return;
+    this.stake = Math.min(this.bet, st.cash); addCash(-this.stake);
+    this.p = roll18(); this.b = null; this.cheat = null; this.flipped = false;
+    this.state = 'rollP'; this.at = 0; this.msg = this.stake ? '擲！' : '沒錢？輸了吃蒜頭就好！'; sfx.dice(); this.paint();
+  },
+  tick(dt) {
+    this.at = (this.at ?? 0) + dt;
+    if (this.state === 'rollP' && this.at > 0.9) {
+      this.state = 'rollB'; this.at = 0; sfx.dice();
+      const r = Math.random();
+      if (r < 0.1) { this.cheat = 'stack'; this.b = { d: [6, 6, 6, 6], s: { rank: 999, text: '四顆疊在一起！一色！' } }; }
+      else if (r < 0.18) { this.cheat = 'take'; this.b = null; }
+      else this.b = roll18();
+      this.msg = this.p.s.text.includes('十八') ? '哇，西巴拉喔…換我！' : '換我！';
+    }
+    if (this.state === 'rollB' && this.at > 0.9) this.finish();
+    if (this.state === 'result') this.rt += dt;
+    this.draw();
+  },
+  finish() {
+    this.state = 'result'; this.rt = 0;
+    let out;
+    if (this.cheat === 'take') { out = -1; this.msg = '少年仔，你這把跌破五日線了，沒收！'; }
+    else { const a = this.p.s.rank, b = this.b.s.rank; out = a > b ? 1 : a < b ? -1 : 0; this.msg = this.cheat === 'stack' ? '你看，四顆疊在一起，一色啦！' : out > 0 ? '唉唷，被你贏去了…' : out < 0 ? '哈哈，你輸了！' : '平手，再來！'; }
+    this.out = out;
+    if (out > 0) { addCash(this.stake + 50); startSausage(me); kuso('sausage'); sfx.cash(); }
+    if (out === 0) addCash(this.stake);
+    if (out < 0) { startGarlic(me); kuso('garlic'); }
+    if (this.cheat) { this.cheatUntil = performance.now() + 30000; toast('香腸伯出老千！按 F 或在聊天室打「翻桌」扁他'); }
+    this.paint();
+  },
+  /** 翻桌：拿折疊椅扁老闆，退錢＋算你贏 */
+  flip(fromChat) {
+    if (!this.canFlip()) return false;
+    this.flipped = true; this.cheatUntil = 0;
+    addCash(this.stake + 50); me.garlicT = 0; startSausage(me); bossHit(); kuso('flip');
+    if (mini === this) { this.state = 'flip'; this.at = 0; this.msg = '哎唷喂！好啦好啦，算你贏！'; this.paint(); }
+    else if (fromChat) toast('🪑 翻桌成功！香腸伯認輸，大香腸到手');
+    return true;
+  },
+  draw() {
+    const x = mctx, t = this.t;
+    x.fillStyle = '#5d3a1a'; x.fillRect(0, 0, MW, MH);
+    x.fillStyle = '#6e4622'; for (let i = 0; i < MH; i += 22) x.fillRect(0, i, MW, 2);
+    const flipK = this.state === 'flip' ? Math.min(1, this.at / 0.8) : 0;
+    x.save(); x.translate(300, 250); x.rotate(flipK * 2.4); x.translate(-300, -250 - flipK * 120);
+    x.fillStyle = '#e9e5da'; x.beginPath(); x.ellipse(300, 250, 230, 150, 0, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#fffdf6'; x.beginPath(); x.ellipse(300, 244, 210, 132, 0, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = '#2b62b8'; x.lineWidth = 6; x.beginPath(); x.ellipse(300, 250, 222, 142, 0, 0, Math.PI * 2); x.stroke();
+    const row = (d, y, rolling) => d.forEach((v, i) => drawDie(x, 180 + i * 80, y + (rolling ? Math.sin(t * 40 + i) * 8 : 0), 58, rolling ? 1 + Math.floor(Math.random() * 6) : v, rolling ? Math.random() * 6 : (i - 1.5) * 0.12));
+    if (this.cheat === 'stack' && this.state !== 'rollB' && this.b) { for (let i = 0; i < 4; i++) drawDie(x, 300 + Math.sin(t * 3 + i) * 4, 255 - i * 34, 46, 6, Math.sin(t * 2 + i) * 0.08); }
+    else if (this.state === 'rollB' && !this.cheat) row([1, 1, 1, 1], 195, true);
+    else if (this.b) row(this.b.d, 195, false);
+    if (this.p) row(this.p.d, 300, this.state === 'rollP');
+    x.restore();
+    x.font = `bold 20px ${FONT}`; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = '#ffe14a';
+    if (this.p && this.state !== 'rollP') x.fillText(`你：${this.p.s.text}`, 20, MH - 30);
+    if (this.b && this.state === 'result') x.fillText(`香腸伯：${this.b.s.text}`, 20, MH - 60);
+    // 香腸伯頭像＋對話
+    const fx0 = 620, fy0 = 110;
+    x.fillStyle = '#f3cba6'; x.fillRect(fx0 - 40, fy0 - 40, 80, 80); x.fillStyle = '#fff'; x.fillRect(fx0 - 44, fy0 - 52, 88, 18);
+    x.fillStyle = '#111'; x.fillRect(fx0 - 22, fy0 - 10, 10, 10); x.fillRect(fx0 + 12, fy0 - 10, 10, 10);
+    x.fillStyle = '#a0524a'; x.fillRect(fx0 - 14, fy0 + 16, 28, 6); x.fillStyle = '#1e3a8a'; x.fillRect(fx0 - 46, fy0 + 40, 92, 60);
+    x.fillStyle = '#fff'; x.font = `bold 16px ${FONT}`; x.textAlign = 'center'; x.fillText('香腸伯', fx0, fy0 + 70);
+    x.fillStyle = 'rgba(255,255,255,.95)'; x.beginPath(); x.roundRect(470, 200, 240, 70, 12); x.fill();
+    x.fillStyle = '#111'; x.font = `bold 18px ${FONT}`; const m = this.msg ?? ''; x.fillText(m.slice(0, 12), 590, 222); if (m.length > 12) x.fillText(m.slice(12, 24), 590, 248);
+    if (this.state === 'result') {
+      const big = this.out > 0 ? ['你贏了！+50 元＋漲停大香腸', '#ff4040'] : this.out < 0 ? ['你輸了…罰吃蒜頭配綠油精', '#22c55e'] : ['平手，退回賭金', '#ffffff'];
+      x.textAlign = 'center'; x.font = `900 30px ${FONT}`; x.lineWidth = 6; x.strokeStyle = 'rgba(0,0,0,.7)'; x.strokeText(big[0], 300, 60); x.fillStyle = big[1]; x.fillText(big[0], 300, 60);
+      if (this.canFlip()) { x.font = `900 24px ${FONT}`; x.strokeText('老闆出老千！按 F 拿折疊椅扁他', 300, 100); x.fillStyle = '#ffe14a'; x.fillText('老闆出老千！按 F 拿折疊椅扁他', 300, 100); }
+    }
+    if (this.state === 'flip') {
+      x.save(); x.translate(560 - flipK * 120, 160); x.rotate(-1 + flipK * 1.6);           // 折疊椅揮過去
+      x.fillStyle = '#d32f2f'; x.fillRect(-40, -60, 80, 60); x.fillRect(-40, 0, 80, 14); x.fillStyle = '#c0c6cc'; x.fillRect(-36, 14, 6, 50); x.fillRect(30, 14, 6, 50); x.restore();
+      x.textAlign = 'center'; x.font = `900 46px ${FONT}`; x.lineWidth = 7; x.strokeStyle = '#fff'; x.strokeText('翻桌！', 300, 70); x.fillStyle = '#d32f2f'; x.fillText('翻桌！', 300, 70);
+      if (this.at > 1.2) { this.state = 'flipdone'; }
+    }
+    if (this.state === 'flipdone') { x.textAlign = 'center'; x.font = `900 26px ${FONT}`; x.fillStyle = '#ffe14a'; x.fillText('香腸伯認輸：退錢＋大香腸到手！Space 再來一把', 300, 70); }
+    if (this.state === 'ready') { x.textAlign = 'center'; x.font = `900 30px ${FONT}`; x.fillStyle = '#ffe14a'; x.fillText('Space 或點畫面 擲骰', 300, 60); }
+  },
+};
+
+/* ---------- 🙏 韭菜公廟擲筊：選一檔股票問會不會漲 ---------- */
+const templeGame = {
+  title: '🙏 韭菜公廟 擲筊問明牌', help: '先選一檔股票（1~6 或點按鈕），再按 Space 擲筊，香油錢 10 元。聖杯＝神明加持；笑杯＝被神明吐槽；陰杯＝被雷劈。',
+  start() { this.state = 'pick'; this.code = this.code ?? STOCKS_DATA[0].code; this.res = null; this.paint(); },
+  paint() {
+    $('miniAct').innerHTML = STOCKS_DATA.map((s, i) => `<button data-act="pick:${s.code}" class="px-2 h-10 rounded-lg font-bold ${s.code === this.code ? 'bg-amber-400 text-slate-900' : 'bg-white/15'}">${s.code === '0050' ? '0050' : s.name}<kbd class="fine-only text-xs opacity-60 ml-1">${i + 1}</kbd></button>`).join('')
+      + `<button data-act="throw" class="px-3 h-10 rounded-lg bg-red-600 font-bold">🙏 擲筊 <kbd class="fine-only text-xs opacity-80">Space</kbd></button>`;
+  },
+  act(a) { if (a.startsWith('pick:')) { this.code = a.slice(5); this.paint(); } if (a === 'throw') this.action(); },
+  key(code) { const m = /^Digit([1-6])$/.exec(code); if (m && STOCKS_DATA[m[1] - 1]) this.act('pick:' + STOCKS_DATA[m[1] - 1].code); },
+  tap() { this.action(); },
+  action() {
+    if (this.state === 'throw' || (this.state === 'result' && this.rt < 0.6)) return;
+    if (st.cash >= 10) { addCash(-10); this.free = false; } else this.free = true;
+    const r = Math.random(); this.res = r < 0.5 ? 'holy' : r < 0.75 ? 'laugh' : 'yin';
+    this.state = 'throw'; this.at = 0; sfx.swing();
+  },
+  tick(dt) {
+    this.at = (this.at ?? 0) + dt;
+    if (this.state === 'throw' && this.at > 1.3) {
+      this.state = 'result'; this.rt = 0; sfx.thud();
+      if (this.res === 'holy') { startBless(me); kuso('bless', this.code); sfx.cash(); setTimeout(() => mini === this && closeMini(), 1800); }
+      if (this.res === 'laugh') { sfx.laugh(); kuso('laugh', this.code); }
+      if (this.res === 'yin') setTimeout(() => { if (mini === this) closeMini(); startZap(me); kuso('zap', this.code); }, 1300);
+    }
+    if (this.state === 'result') this.rt += dt;
+    this.draw();
+  },
+  draw() {
+    const x = mctx, t = this.t;
+    const g = x.createLinearGradient(0, 0, 0, MH); g.addColorStop(0, '#7a1010'); g.addColorStop(1, '#3a0606'); x.fillStyle = g; x.fillRect(0, 0, MW, MH);
+    x.fillStyle = '#5a3a1a'; x.fillRect(0, 330, MW, 110);
+    // 神像
+    x.fillStyle = 'rgba(255,215,0,.25)'; x.beginPath(); x.arc(360, 120, 70 + Math.sin(t * 2) * 4, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#e0a400'; x.beginPath(); x.moveTo(320, 230); x.lineTo(400, 230); x.lineTo(385, 150); x.lineTo(335, 150); x.fill();
+    x.fillStyle = '#f3cba6'; x.beginPath(); x.arc(360, 120, 30, 0, Math.PI * 2); x.fill(); x.fillStyle = '#111'; x.fillRect(343, 116, 34, 6);
+    x.strokeStyle = '#43a047'; x.lineWidth = 6; for (let i = -2; i <= 2; i++) { x.beginPath(); x.moveTo(360 + i * 6, 92); x.lineTo(360 + i * 16, 52); x.stroke(); }
+    x.fillStyle = '#ffe14a'; x.font = `bold 18px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('韭菜公', 360, 250);
+    // 香煙
+    x.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 6; i++) { x.beginPath(); x.arc(120 + Math.sin(t + i) * 12, 300 - ((t * 30 + i * 40) % 240), 14 + i * 2, 0, Math.PI * 2); x.fill(); }
+    x.fillStyle = '#fff'; x.font = `bold 22px ${FONT}`; x.fillText(`弟子想問：${nameOf(this.code)} 明天會漲嗎？`, 360, 300);
+    // 兩個筊杯：flat＝平面朝上（淺紅＋平線）、round＝凸面朝上（深紅＋亮光）
+    const faces = this.res === 'holy' ? ['flat', 'round'] : this.res === 'laugh' ? ['flat', 'flat'] : ['round', 'round'];
+    const cup = (cx, cy, face, rot) => {
+      x.save(); x.translate(cx, cy); x.rotate(rot);
+      x.beginPath(); x.moveTo(-50, 0); x.quadraticCurveTo(0, face === 'round' ? -48 : -40, 50, 0); x.quadraticCurveTo(0, 16, -50, 0);
+      x.fillStyle = face === 'round' ? '#b71c1c' : '#ef5350'; x.fill(); x.strokeStyle = '#5a0a0a'; x.lineWidth = 3; x.stroke();
+      if (face === 'flat') { x.strokeStyle = '#ffcdd2'; x.lineWidth = 2; x.beginPath(); x.moveTo(-36, -4); x.lineTo(36, -4); x.stroke(); }
+      else { x.fillStyle = 'rgba(255,255,255,.35)'; x.beginPath(); x.ellipse(-8, -22, 18, 5, -0.2, 0, Math.PI * 2); x.fill(); }
+      x.restore();
+    };
+    if (this.state === 'throw') {
+      const k = this.at / 1.3, y = 380 - Math.sin(k * Math.PI) * 220;
+      cup(280, y, Math.floor(t * 20) % 2 ? 'flat' : 'round', t * 14); cup(440, y + 10, Math.floor(t * 17) % 2 ? 'round' : 'flat', -t * 12);
+    } else if (this.state === 'result') {
+      cup(290, 385, faces[0], -0.1); cup(440, 388, faces[1], 0.12);
+      const [txt, col, sub] = { holy: ['聖杯！', '#ffd700', '神明說：可以 All in！'], laugh: ['笑杯', '#ffffff', '韭菜公：你買的時候就註定套牢了還問'], yin: ['陰杯…', '#90caf9', '天上好像有什麼東西…'] }[this.res];
+      x.font = `900 64px ${FONT}`; x.lineWidth = 8; x.strokeStyle = 'rgba(0,0,0,.6)'; x.strokeText(txt, 360, 345); x.fillStyle = col; x.fillText(txt, 360, 345);
+      x.font = `bold 22px ${FONT}`; x.fillStyle = '#fff'; x.fillText(sub, 360, 30);
+      if (this.res === 'laugh') { x.font = `900 28px ${FONT}`; x.fillStyle = '#ffe14a'; x.fillText('哈哈哈哈哈', 120 + Math.sin(t * 8) * 6, 180); x.fillText('哈哈哈', 600 + Math.cos(t * 7) * 6, 220); }
+      if (this.free) { x.font = `bold 16px ${FONT}`; x.fillStyle = '#ffcdd2'; x.fillText('（沒香油錢，廟公說心誠則靈）', 360, 60); }
+    } else { x.font = `900 26px ${FONT}`; x.fillStyle = '#ffe14a'; x.fillText('選好股票，按 Space 擲筊', 360, 380); }
+  },
+};
 
 /* ===================================================================
  * 9. 煙霧粒子（跌停冒煙）
@@ -1629,7 +1988,7 @@ function animChar(ch, dt, moving) {
     (ATK[ch.atk] ?? ATK.punch)(ch, clamp(1 - ch.punchT / ch.atkDur, 0, 1));
   } else { ch.armL.rotation.x = -a * 0.8; ch.armR.rotation.x = a * 0.8; ch.armR.rotation.z = 0; }
   if (ch.weaponId === 'saw') ch.weapon.position.x = Math.sin(performance.now() * 0.09) * 0.02;   // 電鋸微震
-  vices(ch, dt);
+  vices(ch, dt); kusoChar(ch, dt);
   const R = ch.root.position;
   if (ch.car) {                    // 坐在超跑裡：腿往前伸、雙手握方向盤；開動時車尾噴排氣
     ch.legL.rotation.x = ch.legR.rotation.x = -1.45; ch.pose.position.y = -0.3;
@@ -1700,6 +2059,9 @@ const sfx = {
   vroom() { tone(70, 0.6, 'sawtooth', 0.06, 180); },
   pop() { tone(rnd(500, 900), 0.12, 'triangle', 0.025, 120); },
   cheer() { [660, 880, 990, 1320].forEach((f, i) => setTimeout(() => tone(f, 0.1, 'triangle', 0.035), i * 70)); },
+  dice() { [0, 70, 150, 240].forEach(d => setTimeout(() => tone(rnd(300, 600), 0.05, 'square', 0.03), d)); },
+  thunder() { tone(60, 1.1, 'sawtooth', 0.12, 25); setTimeout(() => tone(120, 0.4, 'square', 0.06, 30), 60); },
+  laugh() { [520, 470, 520, 470, 520].forEach((f, i) => setTimeout(() => tone(f, 0.09, 'triangle', 0.04), i * 110)); },
   glass() { [1800, 2400, 2100, 2900].forEach((f, i) => setTimeout(() => tone(f, 0.08, 'triangle', 0.03), i * 35)); },
 };
 
@@ -1789,6 +2151,7 @@ function botTalk() {
 $('chatF').addEventListener('submit', e => {
   e.preventDefault();
   const t = $('msg').value.trim(); if (!t) return;
+  if (/翻桌/.test(t) && sausageGame.flip(true)) { $('msg').value = ''; return; }
   // 連線時送給伺服器，等伺服器廣播回來再顯示（大家看到的順序一致）
   if (!NET.send('chat', { text: t })) { chatFrom(st.avatar.name, t, true, st.avatar.title, { at: Date.now() }); say(me, t, 4); sfx.msg(); }
   $('msg').value = '';
@@ -1813,6 +2176,9 @@ const dist2 = (p, x, z) => Math.hypot(p.x - x, p.z - z);
 /** 依位置找出目前可做的事 */
 function findAction() {
   if (mode === 'sleep') return { t: 'E 或移動鍵 起身', f: wake };
+  if (mode === 'zap') return { t: '被雷劈成爆炸頭…躺平 5 秒' };
+  if (dist2(pos, sausageSpot.x, sausageSpot.z) < 3.2) return { t: 'E 跟香腸伯比「十八啦」', f: () => openMini(sausageGame) };
+  if (dist2(pos, templeSpot.x, templeSpot.z) < 3.2) return { t: 'E 韭菜公廟擲筊問明牌', f: () => openMini(templeGame) };
   if (riding) return { t: 'C 下車（開車中不能睡覺、揍人）' };
   if (dist2(pos, CHICKEN.x, CHICKEN.z) < 3.4) return { t: 'E 請大家吃雞排＋珍奶', f: () => flex('chicken') };
   if (dist2(pos, LAOLI.x, LAOLI.z) < 3.2) return { t: 'E 跟老李買菸酒（B 抽菸｜N 喝酒）', f: openShop };
@@ -1896,6 +2262,7 @@ addEventListener('keydown', e => {
   }
   if (mini) {                                        // 小遊戲進行中：按鍵都給小遊戲
     if (e.code === 'Escape') { closeMini(); return; }
+    if (mini.key && !e.repeat) mini.key(e.code);
     if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (!e.repeat) mini.action(); return; }
     if (MOVE_KEYS.includes(e.code)) { e.preventDefault(); keys.add(e.code); }
     return;
@@ -1910,6 +2277,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyB') { smokeNow(); return; }
   if (e.code === 'KeyN') { drinkNow(); return; }
   if (/^Digit[1-5]$/.test(e.code)) { takeWeapon(WEAPONS[+e.code.slice(5) - 1].id); return; }
+  if (e.code === 'KeyF') { sausageGame.flip(true); return; }
   if (MOVE_KEYS.includes(e.code)) { if (mode === 'sleep') wake(); e.preventDefault(); }
   keys.add(e.code);
 });
@@ -2010,7 +2378,7 @@ function loop() {
   } else if (mode === 'walk') {
     pushOut(pos); pos.y = inArena(pos) ? ARENA_Y : 0;
     me.root.position.copy(pos); me.root.rotation.y = yaw;
-  } else {
+  } else if (mode === 'sleep') {
     zzz.position.set(sleepSpot.x, (bench ? 2.2 : 1.6) + Math.sin(now * 2) * 0.15, sleepSpot.z);
   }
   animChar(me, dt, moving);
@@ -2050,7 +2418,7 @@ function loop() {
   for (const s of STOCKS_DATA) s.anim?.(dt, now);
   // --- 跌停大樓冒煙 ---
   for (const s of STOCKS_DATA) if (s.pct <= -9.5 || (mood === 'bear' && s.pct <= -5)) { s.smokeT -= dt; if (s.smokeT <= 0) { s.smokeT = 0.45; smoke(s.x, s.top + 0.5, s.z, mood === 'bear' ? 0x222222 : 0x8a8a8a); } }
-  moodTick(dt, now);
+  moodTick(dt, now); kusoTick(dt);
   for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; f.t += dt; f.up(dt); if (f.t >= f.life) { scene.remove(f.o); f.o.material.dispose(); fx.splice(i, 1); } }
 
   // --- 第三人稱鏡頭（斜後方跟隨） ---
@@ -2126,6 +2494,12 @@ function netConnect() {
     if (d.kind === 'chicken') { say(r.ch, '請大家吃雞排＋珍奶！', 4); chickenParty(); }
     if (d.kind === 'smoke') startSmoke(r.ch);
     if (d.kind === 'drink') startDrink(r.ch);
+    if (d.kind === 'sausage' || d.kind === 'flip') { r.ch.garlicT = 0; startSausage(r.ch); }
+    if (d.kind === 'garlic') startGarlic(r.ch);
+    if (d.kind === 'bless') startBless(r.ch);
+    if (d.kind === 'zap') startZap(r.ch);
+    if (d.kind === 'laugh') say(r.ch, '被神明笑了…', 3);
+    if (d.kind === 'flip') bossHit();
   });
   sock.on('weapon', d => { const r = remotes.get(d?.id); if (r) { r.weapon = WEAPON[d.w] ? d.w : null; setWeapon(r.ch, r.weapon); } });
   sock.on('hit', onHit);
@@ -2232,7 +2606,7 @@ function start(data) {
   me = makeChar({ ...st.avatar, me: true });
   me.root.position.copy(pos); me.root.rotation.y = yaw;
   applyAvatar();
-  spawnBots();
+  spawnBots(); spawnSausageBoss();
   window.claude?.hot?.snapshot(() => ({ avatar: st.avatar, papers: st.papers, entered: st.entered }));
   if (data?.entered) { st.entered = true; $('mk').style.display = 'none'; $('side').classList.remove('hidden'); }
   $('go').disabled = false; $('go').textContent = '進入台股世界';

@@ -163,7 +163,7 @@ io.on('connection', sock => {
   sock.on('flex', d => {
     if (!p) return;
     const kind = d?.kind, now = Date.now();
-    const cd = { money: 3500, chicken: 3500, smoke: 14000, drink: 14000, shrimp: 2000, ski: 4000 }[kind];
+    const cd = { money: 3500, chicken: 3500, smoke: 14000, drink: 14000, shrimp: 2000, ski: 4000, sausage: 2500, garlic: 2500, flip: 4000, bless: 2500, laugh: 2500, zap: 4000 }[kind];
     if (!cd || now - (lastFlex[kind] ?? 0) < cd) return; lastFlex[kind] = now;
     if (kind === 'smoke' || kind === 'drink') {
       sock.broadcast.emit('flex', { id: p.id, kind });
@@ -172,6 +172,16 @@ io.on('connection', sock => {
         ? [`${p.name} 點了一支菸，望著 ${sn} 陷入沉思...`, `${p.name} 吐了一口煙：「這波是洗盤啦」`, `${p.name} 點了一支菸，回想當初 All-in 的那一刻...`, `${p.name} 抽著菸喃喃自語：「明天一定反彈」`]
         : [`${p.name} 在老李菸酒攤乾了一瓶冰啤酒，進入微醺狀態`, `${p.name} 喝了一口：「賠錢的酒特別苦」`, `${p.name} 灌了一瓶，說要去擂台找主力算帳！`];
       sysMsg(pick(lines), false);
+    }
+    if (['sausage', 'garlic', 'flip', 'bless', 'laugh', 'zap'].includes(kind)) {
+      sock.broadcast.emit('flex', { id: p.id, kind });
+      const sn = NAMES[d?.code] ?? '這檔股票';
+      const text = {
+        sausage: `[十八啦] ${p.name} 贏了香腸伯，拿到紅通通大香腸！`, garlic: `${p.name} 輸給香腸伯，被逼吃蒜頭配綠油精，嘴巴綠油油…`,
+        flip: `[翻桌] ${p.name} 抓到香腸伯出老千，拿折疊椅扁老闆！`, bless: `[神明加持] ${p.name} 擲出聖杯，準備 All in ${sn}！`,
+        laugh: `${p.name} 問 ${sn} 擲出笑杯，韭菜公：你買的時候就註定套牢了還問`, zap: `[雷劈] ${p.name} 問 ${sn} 擲出陰杯，被雷劈成爆炸頭！`,
+      }[kind];
+      sysMsg(text, kind === 'bless' || kind === 'zap' || kind === 'flip');
     }
     if (kind === 'shrimp') sysMsg(`[釣蝦] ${p.name} 在阿榮釣蝦場釣到黃金大蝦王！`);
     if (kind === 'ski') {
