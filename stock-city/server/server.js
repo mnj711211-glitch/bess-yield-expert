@@ -29,10 +29,12 @@ const BENCH_COUNT = 8;                     // 與前端 BENCHES 數量一致
 const BOT_BENCH = 3;                         // 這張長椅固定給「套牢阿伯」睡
 // 換裝選項（要和前端 park-online.html 一致）
 const SHIRTS = [0xe53935, 0x1e88e5, 0xfdd835, 0x43a047, 0x8e24aa, 0x222222, 0xf5f5f5];
-const STYLES = ['tee', 'suit', 'vest', 'pajama', 'hoodie', 'gold'];
+const STYLES = ['tee', 'shirt', 'tank', 'dress', 'suit', 'vest', 'pajama', 'hoodie', 'gold'];
 const PRINTS = ['All-in', '套牢中', '2330'];
 const HATS = ['none', 'helmet', 'leek', 'box', 'king', 'cloud', 'shades'];
 const PROPS = ['none', 'paper', 'leek', 'box', 'noodle', 'phone', 'cash'];
+const ANIMALS = ['panda', 'capybara', 'golden', 'sloth', 'reindeer', 'blackbear'];
+const HAIRS = { m: ['short', 'buzz', 'side'], f: ['pony', 'bob', 'long'] };
 const TITLES = ['少年股神', '公園首席', '信仰無價', '當沖賭徒', '無情韭菜', '救護車 VIP'];
 const oneOf = (list, v, d) => (list.includes(v) ? v : d);
 // 擂台武器：攻擊距離、打到玩家的傷害字（要和前端 WEAPONS 一致）
@@ -73,11 +75,26 @@ const inPark = p => Math.abs(p.x - PARK.x) < PARK.w / 2 && Math.abs(p.z - PARK.z
 const inArena = p => Math.abs(p.x - ARENA.x) < ARENA.h && Math.abs(p.z - ARENA.z) < ARENA.h;
 const pctTxt = v => (v > 0 ? '▲' : v < 0 ? '▼' : '') + Math.abs(v).toFixed(2) + '%';
 
+/** 外觀設定（avatarConfig）：全部白名單檢查 */
+function avatarOf(d) {
+  const gender = oneOf(['m', 'f'], d?.gender, 'm');
+  return {
+    name: clean(d?.name, 10) || '無名股民',
+    shirt: SHIRTS.includes(+d?.shirt) ? +d.shirt : SHIRTS[0],
+    style: oneOf(STYLES, d?.style, 'tee'), print: oneOf(PRINTS, d?.print, PRINTS[0]),
+    hat: oneOf(HATS, d?.hat, 'none'), prop: oneOf(PROPS, d?.prop, 'none'), title: oneOf(TITLES, d?.title, ''),
+    type: oneOf(['human', 'animal'], d?.type, 'human'), gender, animal: oneOf(ANIMALS, d?.animal, 'panda'),
+    hair: oneOf(HAIRS[gender], d?.hair, HAIRS[gender][0]), orange: d?.orange !== false,
+  };
+}
+
 /* ---------- 玩家與長椅 ---------- */
 const players = new Map();                                // id → 玩家
 const benchOwner = Array(BENCH_COUNT).fill(null);         // 每張長椅的佔用者 id
 benchOwner[BOT_BENCH] = 'bot';
-const pub = p => ({ id: p.id, name: p.name, shirt: p.shirt, style: p.style, print: p.print, hat: p.hat, prop: p.prop, title: p.title, weapon: p.weapon, car: p.car, rich: p.rich, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+const LOOK_KEYS = ['name', 'shirt', 'style', 'print', 'hat', 'prop', 'title', 'type', 'gender', 'animal', 'hair', 'orange'];
+const lookOf = p => Object.fromEntries(LOOK_KEYS.map(k => [k, p[k]]));
+const pub = p => ({ id: p.id, ...lookOf(p), weapon: p.weapon, car: p.car, rich: p.rich, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
 const benchNames = () => benchOwner.map(o => (o === 'bot' ? '套牢阿伯' : o ? players.get(o)?.name ?? null : null));
 function freeBench(p) {
   if (p.bench >= 0 && benchOwner[p.bench] === p.id) benchOwner[p.bench] = null;
@@ -103,19 +120,20 @@ io.on('connection', sock => {
     if (players.size >= MAX_PLAYERS) return ack({ ok: false, reason: 'full' });
     p = {
       id: sock.id,
-      name: clean(d?.name, 10) || '無名股民',
-      shirt: SHIRTS.includes(+d?.shirt) ? +d.shirt : SHIRTS[0],
-      style: oneOf(STYLES, d?.style, 'tee'),
-      print: oneOf(PRINTS, d?.print, PRINTS[0]),
-      hat: oneOf(HATS, d?.hat, 'none'),
-      prop: oneOf(PROPS, d?.prop, 'none'),
-      title: oneOf(TITLES, d?.title, ''),
+      ...avatarOf(d),
       x: 0, y: 0, z: 12, yaw: Math.PI, bench: -1, weapon: null, car: false, rich: false,
     };
     players.set(sock.id, p);
     ack({ ok: true, id: sock.id, players: [...players.values()].map(pub), benches: benchNames(), stocks: market, history, evt: evtSnapshot() });
     sock.broadcast.emit('player', pub(p));
     sysMsg(`${p.name} 進入台股大公園`, false);
+  });
+
+  // 遊戲中換裝：avatarConfig 同步給其他人
+  let lastLook = 0;
+  sock.on('look', d => {
+    if (!p) return; const now = Date.now(); if (now - lastLook < 1000) return; lastLook = now;
+    Object.assign(p, avatarOf(d)); sock.broadcast.emit('look', { id: p.id, ...lookOf(p) });
   });
 
   // 位置：前端每 0.1 秒送一次

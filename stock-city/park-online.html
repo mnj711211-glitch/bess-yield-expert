@@ -104,6 +104,7 @@
 <div id="hint" class="fixed left-1/2 -translate-x-1/2 bottom-6 z-10 bg-black/70 text-white font-bold text-lg px-4 py-2 rounded-lg pointer-events-none empty:hidden whitespace-nowrap"></div>
 <!-- 右側：多空市況切換＋暴發戶專區（進城後才顯示） -->
 <div id="side" class="hidden fixed right-2 top-[4.6rem] z-20 flex flex-col items-end gap-1.5 text-sm">
+  <button id="bDress" type="button" class="px-3 h-9 rounded-xl bg-slate-900/80 text-white font-bold hover:bg-slate-700">👕 換裝／換角色</button>
   <div class="bg-slate-900/80 rounded-xl p-1 flex gap-1" role="group" aria-label="多空市況切換">
     <button data-mood="live" class="px-2 h-9 rounded-lg font-bold text-white">📡 即時</button>
     <button data-mood="bull" class="px-2 h-9 rounded-lg font-bold text-white">🔴 大漲狂歡</button>
@@ -170,13 +171,30 @@
       <a id="lineTip" href="#" class="hidden mb-3 rounded-lg bg-amber-100 border border-amber-300 px-3 py-2 text-sm text-amber-900 font-bold">📱 LINE 裡面不能橫向玩，點這裡改用手機瀏覽器開 →</a>
       <label for="nick" class="block font-bold mb-1">暱稱</label>
       <input id="nick" maxlength="10" value="少年股神" class="w-full text-base rounded-lg border border-slate-300 px-3 py-2 bg-white/90">
+      <div class="mt-3 grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-800/10" role="tablist" aria-label="角色類型">
+        <button type="button" role="tab" data-t="human" class="h-10 rounded-lg font-black">🧑 人類（男／女）</button>
+        <button type="button" role="tab" data-t="animal" class="h-10 rounded-lg font-black">🐼 動物派對</button>
+      </div>
+      <div id="paneHuman">
+        <div class="font-bold mt-3 mb-1">性別</div>
+        <div id="swGender" class="flex gap-1.5 flex-wrap"></div>
+        <div class="font-bold mt-3 mb-1">髮型</div>
+        <div id="swHair" class="flex gap-1.5 flex-wrap"></div>
+      </div>
+      <div id="paneAnimal" class="hidden">
+        <div class="font-bold mt-3 mb-1">選一隻動物</div>
+        <div id="swAnimal" class="grid grid-cols-3 gap-1.5"></div>
+        <button id="orangeBtn" type="button" class="hidden mt-2 px-2.5 h-9 rounded-lg border-2 border-slate-300 bg-white/90 text-sm font-bold"></button>
+      </div>
       <div class="font-bold mt-3 mb-1">角色稱號</div>
       <div id="swTitle" class="flex gap-1.5 flex-wrap"></div>
-      <div class="font-bold mt-3 mb-1">上衣顏色</div>
+      <div id="clothes">
+      <div class="font-bold mt-3 mb-1">服裝顏色</div>
       <div id="swShirt" class="flex gap-1.5 flex-wrap"></div>
       <div class="font-bold mt-3 mb-1">服裝款式</div>
       <div id="swStyle" class="flex gap-1.5 flex-wrap"></div>
       <div id="printRow" class="mt-2 hidden"><span class="text-sm font-bold text-slate-600 mr-1">帽 T 印字</span><span id="swPrint" class="inline-flex gap-1.5 flex-wrap align-middle"></span></div>
+      </div>
       <div class="font-bold mt-3 mb-1">頭飾／配件</div>
       <div id="swHat" class="flex gap-1.5 flex-wrap"></div>
       <div class="font-bold mt-3 mb-1">手持道具 <span class="font-normal text-sm text-slate-500">（揮拳時會跟著揮）</span></div>
@@ -258,12 +276,15 @@ const BOT_LINES = [
 /* ---------- 換裝選項（數值與 id 要和 server.js 一致） ---------- */
 const SHIRTS = [0xe53935, 0x1e88e5, 0xfdd835, 0x43a047, 0x8e24aa, 0x222222, 0xf5f5f5];
 const SHIRT_NAMES = ['紅', '藍', '黃', '綠', '紫', '黑', '白'];
-const STYLES = [['tee', '素色 T 恤'], ['suit', '正式西裝'], ['vest', '工地反光背心'], ['pajama', '條紋睡衣'], ['hoodie', '印字帽 T'], ['gold', '閃亮金色外套']];
+const STYLES = [['tee', '素色 T 恤'], ['shirt', '襯衫'], ['tank', '吊嘎'], ['dress', '洋裝'], ['suit', '正式西裝'], ['vest', '工地反光背心'], ['pajama', '條紋睡衣'], ['hoodie', '印字帽 T'], ['gold', '閃亮金色外套']];
 const PRINTS = ['All-in', '套牢中', '2330'];
 const HATS = [['none', '無'], ['helmet', '黃色工地安全帽'], ['leek', '韭菜頭飾'], ['box', '紙箱頭套'], ['king', '墨鏡＋小皇冠'], ['cloud', '冒煙小烏雲'], ['shades', '墨鏡']];
 const PROPS = [['none', '無'], ['paper', '捲起的報紙'], ['leek', '綠色韭菜一把'], ['box', '紙箱'], ['noodle', '泡麵碗'], ['phone', '看盤手機'], ['cash', '鈔票磚']];
 const TITLES = ['少年股神', '公園首席', '信仰無價', '當沖賭徒', '無情韭菜', '救護車 VIP'];
 const ids = l => l.map(x => x[0]);
+/** 動物派對造型（程序化幾何體，共用同一套骨架） */
+const ANIMALS = [['panda', '🐼 熊貓'], ['capybara', '🍊 水豚'], ['golden', '🐕 黃金獵犬'], ['sloth', '🦥 樹懶'], ['reindeer', '🦌 馴鹿'], ['blackbear', '🐻 台灣黑熊']];
+const HAIRS = { m: [['short', '短髮'], ['buzz', '平頭'], ['side', '旁分油頭']], f: [['pony', '馬尾'], ['bob', '短髮'], ['long', '長髮']] };
 /** 暴發戶狀態：一鍵套上（不改掉玩家原本存的造型） */
 const RICH = { style: 'gold', hat: 'shades', prop: 'cash' };
 /** 把任何來源（localStorage、伺服器）的角色資料整理成合法值 */
@@ -273,6 +294,9 @@ function normAvatar(a = {}) {
     name: String(a.name ?? '少年股神').trim().slice(0, 10) || '無名股民',
     shirt: ok(SHIRTS, +a.shirt, SHIRTS[0]), style: ok(ids(STYLES), a.style, 'tee'), print: ok(PRINTS, a.print, PRINTS[0]),
     hat: ok(ids(HATS), a.hat, 'none'), prop: ok(ids(PROPS), a.prop, 'none'), title: ok(TITLES, a.title, ''),
+    // avatarConfig：type 人類／動物、gender 男女、animal 動物種類、hair 髮型、orange 水豚頭頂橘子（shirt 就是服裝顏色）
+    type: ok(['human', 'animal'], a.type, 'human'), gender: ok(['m', 'f'], a.gender, 'm'), animal: ok(ids(ANIMALS), a.animal, 'panda'),
+    hair: ok(ids(HAIRS[a.gender === 'f' ? 'f' : 'm']), a.hair, HAIRS[a.gender === 'f' ? 'f' : 'm'][0][0]), orange: a.orange !== false,
   };
 }
 
@@ -2302,25 +2326,26 @@ function smoke(x, y, z, color = 0x8a8a8a) {
 /* ===================================================================
  * 10. 角色（積木小人）
  * =================================================================== */
+/**
+ * 角色骨架（人類、動物共用）：root「avatar」→ pose →
+ *   head / body / leftArm / rightArm / leftLeg / rightLeg（四肢是關節，裡面的 *Mesh 群組才是外型）
+ *   rightArm 底下有 weaponSlot（擂台武器）與 propSlot（手持道具），依手臂長度自動對到手掌
+ *   hatSlot 頭飾、outfit 服裝配件；暱稱／對話氣泡掛在 root 上 topY 高度
+ * 換造型只重建各群組裡的外型，關節、插槽、動畫都不變，道具不會跑位
+ */
 function makeChar(o) {
-  const root = new THREE.Group(), pose = new THREE.Group(); root.add(pose); scene.add(root);
-  const shirt = mat(o.shirt), pants = mat(0x2a3a6a), skin = mat(0xf3cba6), dark = mat(0x1d1d1d);
-  shirt.userData.shared = pants.userData.shared = true;      // 換裝時共用、不能被釋放
-  const limb = (x, y, w, h, m, hand) => {
-    const p = new THREE.Group(); p.position.set(x, y, 0); pose.add(p);
-    box(w, h, w, m, 0, -h / 2, 0, p);
-    if (hand) box(w * 0.95, 0.17, w * 0.95, skin, 0, -h - 0.06, 0, p);
-    return p;
+  const root = new THREE.Group(), pose = new THREE.Group(); root.name = 'avatar'; pose.name = 'pose'; root.add(pose); scene.add(root);
+  const shirt = mat(o.shirt), pants = mat(0x2a3a6a), sleeve = mat(o.shirt), skin = mat(0xf3cba6);
+  shirt.userData.shared = pants.userData.shared = sleeve.userData.shared = skin.userData.shared = true;      // 換裝時共用、不能被釋放
+  const joint = (name, x, y) => {
+    const p = new THREE.Group(); p.name = name; p.position.set(x, y, 0); pose.add(p);
+    const m = new THREE.Group(); m.name = name + 'Mesh'; p.add(m); p.userData.mesh = m; return p;
   };
-  const legL = limb(-0.17, 0.85, 0.27, 0.85, pants), legR = limb(0.17, 0.85, 0.27, 0.85, pants);
-  box(0.72, 0.78, 0.4, shirt, 0, 1.22, 0, pose);
-  const armL = limb(-0.48, 1.58, 0.2, 0.62, shirt, true), armR = limb(0.48, 1.58, 0.2, 0.62, shirt, true);
-  box(0.52, 0.5, 0.48, skin, 0, 1.88, 0, pose);
-  box(0.08, 0.09, 0.02, dark, -0.12, 1.93, 0.25, pose); box(0.08, 0.09, 0.02, dark, 0.12, 1.93, 0.25, pose);
-  box(0.06, 0.06, 0.02, mat(0xff9e9e), -0.2, 1.82, 0.25, pose); box(0.06, 0.06, 0.02, mat(0xff9e9e), 0.2, 1.82, 0.25, pose);
-  box(0.14, 0.04, 0.02, mat(0xa0524a), 0, 1.76, 0.25, pose);
-  box(0.56, 0.14, 0.52, 0x2a1a10, 0, 2.15, 0, pose);                  // 頭髮
-  const hat = new THREE.Group(); pose.add(hat);
+  const legL = joint('leftLeg', -0.17, 0.85), legR = joint('rightLeg', 0.17, 0.85);
+  const armL = joint('leftArm', -0.48, 1.58), armR = joint('rightArm', 0.48, 1.58);
+  const body = new THREE.Group(); body.name = 'body'; pose.add(body);
+  const head = new THREE.Group(); head.name = 'head'; pose.add(head);
+  const hat = new THREE.Group(); hat.name = 'hatSlot'; pose.add(hat);
   // 蓋在身上的白色「新聞」報紙
   const paperTex = canvasTex(128, 180, (x, w, h) => {
     x.fillStyle = '#fbfaf5'; x.fillRect(0, 0, w, h); x.fillStyle = '#111'; x.font = `bold 44px ${FONT}`; x.textAlign = 'center'; x.fillText('新聞', w / 2, 52);
@@ -2331,18 +2356,160 @@ function makeChar(o) {
   // 睡地上時墊在身下的紙箱
   const cardboard = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.4, 0.05), mat(0xb98a52));
   cardboard.position.set(0, 1.0, -0.25); cardboard.visible = false; pose.add(cardboard);
-  const outfit = new THREE.Group(); pose.add(outfit);                    // 服裝配件（領帶、背心、帽 T 印字…）
-  const prop = new THREE.Group(); prop.position.set(0, -0.74, 0.02); armR.add(prop);   // 右手道具，跟著手臂揮
-  const weapon = new THREE.Group(); weapon.position.set(0, -0.72, 0.04); armR.add(weapon); // 擂台武器
-  const ch = { root, pose, legL, legR, armL, armR, hat, outfit, prop, weapon, weaponId: null, atk: 'punch', atkDur: 0.4, shirt, pants, paper, cardboard, topY: 2.75,
+  const outfit = new THREE.Group(); outfit.name = 'outfit'; pose.add(outfit);   // 服裝配件（領帶、背心、帽 T 印字…）
+  const prop = new THREE.Group(); prop.name = 'propSlot'; armR.add(prop);       // 右手道具，跟著手臂揮
+  const weapon = new THREE.Group(); weapon.name = 'weaponSlot'; armR.add(weapon); // 擂台武器（折疊椅、電鋸、大香腸…）
+  const ch = { root, pose, legL, legR, armL, armR, head, body, hat, outfit, prop, weapon, weaponId: null, atk: 'punch', atkDur: 0.4, shirt, pants, sleeve, skin, paper, cardboard,
+               topY: 2.75, bodyTop: 2.75, armLen: 0.62, bodyKey: '', tail: null, tailWag: 0,
                phase: 0, punchT: 0, label: null, bubble: null, bubbleT: 0, rain: null, cloud: null };
+  Object.assign(ch, { leftArm: armL, rightArm: armR, leftLeg: legL, rightLeg: legR, weaponSlot: weapon, propSlot: prop });   // 規格要求的命名
   dressChar(ch, o, o.me);
   return ch;
+}
+
+/* ---------- 身體外型：人類（男／女＋髮型）與 6 種動物 ---------- */
+const HAIR_C = 0x2a1a10;
+/** 四肢外型：關節底下掛一根長條＋末端手掌／腳掌 */
+function limbMesh(j, w, h, m, end, endH = 0.17) {
+  const g = j.userData.mesh; box(w, h, w, m, 0, -h / 2, 0, g);
+  if (end) box(w * 0.95, endH, w * 0.95, end, 0, -h - endH / 2 + 0.025, 0, g);
+}
+const eyes = (g, z, y = 1.93, c = 0x1d1d1d, gap = 0.12, w = 0.08, h = 0.09) => { box(w, h, 0.02, c, -gap, y, z, g); box(w, h, 0.02, c, gap, y, z, g); };
+const ball = (r, c, x, y, z, g, sx = 1, sy = 1, sz = 1) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 9), typeof c === 'number' ? mat(c) : c); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; g.add(m); return m; };
+function buildHuman(ch, a) {
+  const f = a.gender === 'f', H = ch.head, B = ch.body;
+  limbMesh(ch.legL, 0.27, 0.85, ch.pants, mat(0x3a2a20), 0.1); limbMesh(ch.legR, 0.27, 0.85, ch.pants, mat(0x3a2a20), 0.1);
+  box(f ? 0.64 : 0.72, 0.78, f ? 0.36 : 0.4, ch.shirt, 0, 1.22, 0, B);
+  if (f) box(0.56, 0.12, 0.34, ch.shirt, 0, 0.88, 0, B);                                  // 腰身收一點
+  const aw = f ? 0.18 : 0.2; limbMesh(ch.armL, aw, 0.62, ch.sleeve, ch.skin); limbMesh(ch.armR, aw, 0.62, ch.sleeve, ch.skin);
+  ch.armL.position.x = -(f ? 0.43 : 0.48); ch.armR.position.x = f ? 0.43 : 0.48;
+  box(0.52, 0.5, 0.48, ch.skin, 0, 1.88, 0, H);
+  eyes(H, 0.25);
+  if (f) { box(0.1, 0.025, 0.02, 0x1d1d1d, -0.12, 1.99, 0.25, H); box(0.1, 0.025, 0.02, 0x1d1d1d, 0.12, 1.99, 0.25, H); }   // 睫毛
+  box(0.06, 0.06, 0.02, 0xff9e9e, -0.2, 1.82, 0.25, H); box(0.06, 0.06, 0.02, 0xff9e9e, 0.2, 1.82, 0.25, H);
+  box(0.14, 0.04, 0.02, f ? 0xd2445a : 0xa0524a, 0, 1.76, 0.25, H);
+  const hc = mat(HAIR_C);
+  switch (a.hair) {
+    case 'buzz': box(0.54, 0.06, 0.5, 0x4a3a2c, 0, 2.15, 0, H); box(0.54, 0.16, 0.05, 0x4a3a2c, 0, 2.06, -0.24, H); break;
+    case 'side': box(0.58, 0.18, 0.54, hc, 0, 2.17, 0, H); box(0.3, 0.08, 0.52, hc, -0.11, 2.29, 0, H); box(0.34, 0.1, 0.06, hc, 0.1, 2.08, 0.25, H); box(0.56, 0.24, 0.06, hc, 0, 2.02, -0.26, H); break;
+    case 'pony': box(0.56, 0.14, 0.52, hc, 0, 2.15, 0, H); box(0.56, 0.38, 0.08, hc, 0, 1.98, -0.26, H); box(0.5, 0.08, 0.05, hc, 0, 2.06, 0.245, H);
+      box(0.16, 0.46, 0.16, hc, 0, 1.84, -0.36, H); box(0.18, 0.06, 0.18, 0xe53935, 0, 2.08, -0.36, H); break;
+    case 'bob': box(0.58, 0.15, 0.54, hc, 0, 2.16, 0, H); box(0.07, 0.42, 0.52, hc, -0.29, 1.95, 0, H); box(0.07, 0.42, 0.52, hc, 0.29, 1.95, 0, H);
+      box(0.58, 0.44, 0.07, hc, 0, 1.95, -0.27, H); box(0.5, 0.09, 0.05, hc, 0, 2.06, 0.245, H); break;
+    case 'long': box(0.58, 0.15, 0.54, hc, 0, 2.16, 0, H); box(0.07, 0.66, 0.5, hc, -0.29, 1.83, -0.02, H); box(0.07, 0.66, 0.5, hc, 0.29, 1.83, -0.02, H);
+      box(0.6, 0.86, 0.08, hc, 0, 1.72, -0.28, H); box(0.5, 0.09, 0.05, hc, 0, 2.06, 0.245, H); break;
+    default: box(0.56, 0.14, 0.52, hc, 0, 2.15, 0, H); box(0.56, 0.2, 0.06, hc, 0, 2.03, -0.26, H);
+  }
+  return { armLen: 0.62, top: 2.75 };
+}
+/** 動物共用身體：腿、軀幹、手臂（毛色、手長可調） */
+function furBody(ch, { fur, limb = fur, paw = limb, belly = null, armLen = 0.62, torso = fur }) {
+  const fm = mat(fur), lm = limb === fur ? fm : mat(limb), pm = paw === limb ? lm : mat(paw);
+  limbMesh(ch.legL, 0.29, 0.85, lm, pm, 0.12); limbMesh(ch.legR, 0.29, 0.85, lm, pm, 0.12);
+  box(0.76, 0.8, 0.46, torso === fur ? fm : mat(torso), 0, 1.22, 0, ch.body);
+  if (belly != null) ball(0.3, belly, 0, 1.12, 0.1, ch.body, 1, 1.1, 0.5);           // 圓滾滾肚子
+  limbMesh(ch.armL, 0.22, armLen, lm, pm); limbMesh(ch.armR, 0.22, armLen, lm, pm);
+  ch.armL.position.x = -0.5; ch.armR.position.x = 0.5;
+  return fm;
+}
+const ANIMAL_BUILD = {
+  panda(ch) {
+    const H = ch.head, white = 0xf4f3ee, black = 0x1c1c1c;
+    furBody(ch, { fur: white, limb: black, belly: white });
+    box(0.78, 0.24, 0.48, black, 0, 1.5, 0, ch.body);                                   // 肩上黑色帶
+    box(0.6, 0.54, 0.52, white, 0, 1.9, 0, H);
+    [-1, 1].forEach(sx => { const p = box(0.17, 0.13, 0.02, black, sx * 0.13, 1.93, 0.265, H); p.rotation.z = sx * -0.35; box(0.05, 0.05, 0.02, 0xffffff, sx * 0.12, 1.94, 0.278, H); });
+    box(0.1, 0.07, 0.03, black, 0, 1.82, 0.27, H); box(0.12, 0.03, 0.02, black, 0, 1.75, 0.265, H);
+    ball(0.11, black, -0.25, 2.2, 0, H); ball(0.11, black, 0.25, 2.2, 0, H);
+    ball(0.09, black, 0, 0.98, -0.26, ch.body);                                         // 黑色小短尾
+    return { armLen: 0.62, top: 2.8 };
+  },
+  capybara(ch, a) {
+    const H = ch.head, tan = 0xa8754a, dark = 0x7d5434;
+    furBody(ch, { fur: tan, limb: tan, paw: dark, belly: 0xb98a5c });
+    box(0.62, 0.48, 0.56, tan, 0, 1.9, 0, H);                                            // 方圓胖臉
+    box(0.52, 0.34, 0.26, 0xb38257, 0, 1.82, 0.36, H);                                   // 大鼻吻
+    box(0.06, 0.05, 0.02, 0x2a1a10, -0.09, 1.9, 0.495, H); box(0.06, 0.05, 0.02, 0x2a1a10, 0.09, 1.9, 0.495, H);
+    box(0.13, 0.025, 0.02, 0x1d1d1d, -0.18, 2.0, 0.285, H); box(0.13, 0.025, 0.02, 0x1d1d1d, 0.18, 2.0, 0.285, H);   // 瞇瞇眼
+    box(0.12, 0.025, 0.02, 0x5a3a24, 0, 1.7, 0.495, H);
+    ball(0.075, dark, -0.27, 2.15, -0.08, H); ball(0.075, dark, 0.27, 2.15, -0.08, H);
+    const withOrange = a.orange && ['none', 'shades'].includes(a.hat);
+    if (withOrange) {                                                                    // 頭頂標配一顆橘子
+      ball(0.15, lam(0xff9a1f, { emissive: 0x3a1800 }), 0, 2.29, 0, H, 1, 0.88, 1);
+      box(0.03, 0.06, 0.03, 0x5a3a1a, 0, 2.43, 0, H); const lf = box(0.1, 0.02, 0.06, 0x3fa64a, 0.05, 2.45, 0, H); lf.rotation.z = 0.4;
+    }
+    return { armLen: 0.58, top: withOrange ? 2.95 : 2.75 };
+  },
+  golden(ch) {
+    const H = ch.head, gold = 0xe3a74f, light = 0xf3cf8e, ear = 0xc98a36;
+    furBody(ch, { fur: gold });
+    box(0.5, 0.5, 0.03, light, 0, 1.2, 0.235, ch.body);                                 // 淺色胸毛
+    box(0.54, 0.5, 0.5, gold, 0, 1.9, 0, H);
+    box(0.3, 0.22, 0.26, light, 0, 1.79, 0.34, H);                                       // 嘴吻
+    box(0.12, 0.08, 0.05, 0x111111, 0, 1.87, 0.48, H);                                   // 黑色小鼻頭
+    box(0.08, 0.1, 0.02, 0xff7a8a, 0.04, 1.66, 0.44, H);                                 // 舌頭
+    eyes(H, 0.255, 1.97);
+    [-1, 1].forEach(sx => { const e = box(0.12, 0.4, 0.22, ear, sx * 0.31, 1.86, 0, H); e.rotation.z = sx * 0.15; });   // 垂耳
+    const tail = new THREE.Group(); tail.name = 'tail'; tail.position.set(0, 0.98, -0.23); ch.body.add(tail);
+    const t = box(0.14, 0.14, 0.55, light, 0, 0.12, -0.24, tail); t.rotation.x = -0.5;     // 蓬鬆長尾巴
+    ch.tail = tail; ch.tailWag = 14;
+    return { armLen: 0.62, top: 2.75 };
+  },
+  sloth(ch) {
+    const H = ch.head, fur = 0xa8987f, face = 0xe9dcc2, dark = 0x4a3424;
+    furBody(ch, { fur, paw: dark, armLen: 0.84 });                     // 手長腳長
+    ch.legL.userData.mesh.scale.y = ch.legR.userData.mesh.scale.y = 1;
+    box(0.56, 0.5, 0.48, fur, 0, 1.9, 0, H);
+    box(0.44, 0.36, 0.02, face, 0, 1.88, 0.245, H);
+    [-1, 1].forEach(sx => { const p = box(0.24, 0.09, 0.02, dark, sx * 0.13, 1.9, 0.258, H); p.rotation.z = sx * -0.45; box(0.05, 0.05, 0.02, 0x0a0a0a, sx * 0.13, 1.925, 0.27, H); });   // 長條眼罩斑紋
+    box(0.08, 0.06, 0.02, dark, 0, 1.84, 0.258, H);
+    const sm = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.014, 4, 12, Math.PI), mat(dark)); sm.rotation.z = Math.PI; sm.position.set(0, 1.79, 0.258); H.add(sm);   // 呆萌微笑
+    return { armLen: 0.84, top: 2.75 };
+  },
+  reindeer(ch) {
+    const H = ch.head, fur = 0x6b4a2f, light = 0xd9c3a0, horn = 0xcfae7c;
+    furBody(ch, { fur, paw: 0x2a1c12 });
+    box(0.44, 0.5, 0.03, light, 0, 1.15, 0.235, ch.body);
+    box(0.5, 0.5, 0.5, fur, 0, 1.9, 0, H);
+    box(0.3, 0.24, 0.24, 0x8a6544, 0, 1.79, 0.33, H);
+    ball(0.08, lam(0xff2020, { emissive: 0xaa0000 }), 0, 1.85, 0.46, H);                // 紅鼻子
+    eyes(H, 0.255, 1.97);
+    [-1, 1].forEach(sx => { const e = box(0.16, 0.07, 0.08, fur, sx * 0.3, 2.07, 0, H); e.rotation.z = sx * 0.4; });
+    const hm = mat(horn), stick = (g, x, y, l, rz) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, l, 5), hm); c.position.set(x, y, 0); c.rotation.z = rz; c.castShadow = true; g.add(c); };
+    [-1, 1].forEach(sx => {                                                              // 樹枝狀鹿角
+      const g = new THREE.Group(); g.position.set(sx * 0.15, 2.15, 0); H.add(g);
+      stick(g, sx * 0.08, 0.2, 0.45, sx * -0.4); stick(g, sx * 0.21, 0.36, 0.22, sx * -1.1); stick(g, sx * 0.1, 0.43, 0.2, sx * 0.3); stick(g, sx * 0.25, 0.52, 0.18, sx * -0.3);
+    });
+    ball(0.07, 0xf4efe6, 0, 1.0, -0.25, ch.body);
+    return { armLen: 0.62, top: 3.15 };
+  },
+  blackbear(ch) {
+    const H = ch.head, black = 0x1a1a1a, snout = 0xc49a6c;
+    furBody(ch, { fur: black });
+    [-1, 1].forEach(sx => { const v = box(0.08, 0.36, 0.03, 0xf6f6f0, sx * 0.1, 1.42, 0.245, ch.body); v.rotation.z = sx * -0.55; });   // 胸前白色 V 字
+    box(0.56, 0.5, 0.5, black, 0, 1.9, 0, H);
+    box(0.28, 0.2, 0.2, snout, 0, 1.8, 0.32, H); box(0.11, 0.07, 0.04, 0x050505, 0, 1.87, 0.43, H);
+    eyes(H, 0.255, 1.97, 0x050505); box(0.03, 0.03, 0.02, 0xffffff, -0.1, 1.99, 0.268, H); box(0.03, 0.03, 0.02, 0xffffff, 0.14, 1.99, 0.268, H);
+    ball(0.1, black, -0.25, 2.17, 0, H); ball(0.1, black, 0.25, 2.17, 0, H);
+    return { armLen: 0.62, top: 2.75 };
+  },
+};
+/** 依 avatarConfig 重建外型（只有外型變了才重建）；插槽依手臂長度對到手掌 */
+function setBody(ch, a) {
+  const key = a.type === 'animal' ? `a:${a.animal}:${a.orange && ['none', 'shades'].includes(a.hat)}` : `h:${a.gender}:${a.hair}`;
+  if (ch.bodyKey === key) return; ch.bodyKey = key;
+  for (const g of [ch.head, ch.body, ch.legL.userData.mesh, ch.legR.userData.mesh, ch.armL.userData.mesh, ch.armR.userData.mesh]) clearGroup(g);
+  ch.tail = null; ch.tailWag = 0;
+  const r = a.type === 'animal' ? (ANIMAL_BUILD[a.animal] ?? ANIMAL_BUILD.panda)(ch, a) : buildHuman(ch, a);
+  ch.armLen = r.armLen; ch.bodyTop = r.top;
+  ch.prop.position.set(0, -(r.armLen + 0.12), 0.02); ch.weapon.position.set(0, -(r.armLen + 0.1), 0.04);
 }
 /** 一次套用全部外觀：上衣款式、頭飾、手持道具、稱號＋暱稱 */
 function dressChar(ch, o, me) {
   const a = normAvatar(o);
-  setOutfit(ch, a.shirt, a.style, a.print); setHat(ch, a.hat); setProp(ch, a.prop); setName(ch, a.name, me, a.title);
+  setBody(ch, a);
+  if (a.type === 'animal') { clearGroup(ch.outfit); } else setOutfit(ch, a.shirt, a.style, a.print);   // 動物穿自己的毛皮，不套服裝
+  setHat(ch, a.hat); setProp(ch, a.prop); setName(ch, a.name, me, a.title);
 }
 /** 清空群組並釋放幾何與貼圖（共用材質除外） */
 function clearGroup(g) {
@@ -2358,7 +2525,23 @@ function setOutfit(ch, color, style, print) {
   clearGroup(ch.outfit);
   for (const m of [ch.shirt, ch.pants]) { m.map?.dispose(); m.map = null; m.needsUpdate = true; }
   ch.shirt.color.setHex(color); ch.pants.color.setHex(0x2a3a6a); ch.shirt.emissive.setHex(0);
+  ch.sleeve.map?.dispose(); ch.sleeve.map = null; ch.sleeve.emissive.setHex(0); ch.sleeve.color.setHex(style === 'tank' ? 0xf3cba6 : color);
   const g = ch.outfit;
+  if (style === 'tank') {                     // 吊嘎：露手臂、肩帶、領口
+    [-1, 1].forEach(sx => box(0.14, 0.04, 0.4, ch.skin, sx * 0.27, 1.6, 0, g));
+    box(0.26, 0.14, 0.02, ch.skin, 0, 1.55, 0.205, g);
+  }
+  if (style === 'shirt') {                    // 襯衫：翻領、鈕扣、胸前口袋
+    [-1, 1].forEach(sx => { const c = box(0.16, 0.1, 0.03, 0xffffff, sx * 0.09, 1.57, 0.21, g); c.rotation.z = sx * -0.5; });
+    for (let i = 0; i < 4; i++) box(0.04, 0.04, 0.02, 0xffffff, 0, 1.45 - i * 0.15, 0.205, g);
+    box(0.14, 0.12, 0.02, new THREE.MeshLambertMaterial({ color: new THREE.Color(color).multiplyScalar(0.82) }), 0.17, 1.38, 0.205, g);
+    ch.pants.color.setHex(0x3b3b46);
+  }
+  if (style === 'dress') {                    // 洋裝：裙襬幾何體、露腿
+    const sk = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.52, 0.55, 10), ch.shirt); sk.position.y = 0.72; sk.castShadow = true; g.add(sk);
+    box(0.62, 0.06, 0.38, 0xffffff, 0, 0.98, 0, g);
+    ch.pants.color.setHex(0xf3cba6);
+  }
   if (style === 'suit') {
     box(0.24, 0.52, 0.02, 0xffffff, 0, 1.35, 0.205, g);                                  // 白襯衫
     const tie = color === 0xe53935 ? 0x1a237e : 0xc62828;
@@ -2375,14 +2558,14 @@ function setOutfit(ch, color, style, print) {
     box(0.07, 0.68, 0.45, sm, -0.2, 1.24, 0, g); box(0.07, 0.68, 0.45, sm, 0.2, 1.24, 0, g);
   }
   if (style === 'gold') {                     // 暴發戶：閃亮金外套＋黑領＋金鍊
-    ch.shirt.color.setHex(0xffc531); ch.shirt.emissive.setHex(0x5a3c00); ch.pants.color.setHex(0x1a1a1a);
+    ch.shirt.color.setHex(0xffc531); ch.shirt.emissive.setHex(0x5a3c00); ch.pants.color.setHex(0x1a1a1a); ch.sleeve.color.setHex(0xffc531); ch.sleeve.emissive.setHex(0x5a3c00);
     box(0.22, 0.5, 0.02, 0x111111, 0, 1.36, 0.205, g);
     [-1, 1].forEach(sx => { const l = box(0.09, 0.46, 0.03, 0x111111, sx * 0.15, 1.4, 0.21, g); l.rotation.z = sx * 0.35; });
     const chain = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 6, 20, Math.PI), lam(0xffe066, { emissive: 0x6a5000 }));
     chain.rotation.z = Math.PI; chain.position.set(0, 1.55, 0.22); g.add(chain);
   }
   if (style === 'pajama') {
-    const t = stripeTex(color); ch.shirt.map = t; ch.pants.map = t; ch.shirt.color.setHex(0xffffff); ch.pants.color.setHex(0xffffff);
+    const t = stripeTex(color); ch.shirt.map = t; ch.pants.map = t; ch.sleeve.map = t; ch.shirt.color.setHex(0xffffff); ch.pants.color.setHex(0xffffff); ch.sleeve.color.setHex(0xffffff);
     for (let i = 0; i < 3; i++) box(0.05, 0.05, 0.02, 0xffffff, 0, 1.48 - i * 0.2, 0.21, g);
     box(0.4, 0.06, 0.42, 0xffffff, 0, 1.6, 0, g);                                        // 領口
   }
@@ -2398,12 +2581,12 @@ function setOutfit(ch, color, style, print) {
     box(0.6, 0.34, 0.18, ch.shirt, 0, 1.68, -0.27, g);                                   // 帽兜
     box(0.03, 0.22, 0.02, 0xffffff, -0.09, 1.48, 0.21, g); box(0.03, 0.22, 0.02, 0xffffff, 0.09, 1.48, 0.21, g);
   }
-  ch.shirt.needsUpdate = ch.pants.needsUpdate = true;
+  ch.shirt.needsUpdate = ch.pants.needsUpdate = ch.sleeve.needsUpdate = true;
 }
 /** 頭飾：none／helmet 工地安全帽／leek 韭菜頭飾／box 紙箱頭套／king 墨鏡＋小皇冠／cloud 冒煙小烏雲 */
 function setHat(ch, style) {
   clearGroup(ch.hat); ch.rain = ch.cloud = null;
-  ch.topY = { leek: 3.0, king: 2.85, cloud: 3.3 }[style] ?? 2.75;
+  ch.topY = Math.max(ch.bodyTop ?? 2.75, ({ leek: 3.0, king: 2.85, cloud: 3.3 }[style] ?? 2.75) + (ch.bodyTop > 2.9 ? 0.15 : 0));
   if (ch.label) ch.label.position.y = ch.topY;
   if (style === 'box') {
     const bm = mat(0xb98a52);
@@ -2522,6 +2705,7 @@ function animChar(ch, dt, moving) {
     ch.punchT -= dt;
     (ATK[ch.atk] ?? ATK.punch)(ch, clamp(1 - ch.punchT / ch.atkDur, 0, 1));
   } else { ch.armL.rotation.x = -a * 0.8; ch.armR.rotation.x = a * 0.8; ch.armR.rotation.z = 0; }
+  if (ch.tail) ch.tail.rotation.y = Math.sin(performance.now() * 0.001 * ch.tailWag) * (moving ? 0.7 : 0.4);   // 黃金獵犬搖尾巴
   if (ch.weaponId === 'saw') ch.weapon.position.x = Math.sin(performance.now() * 0.09) * 0.02;   // 電鋸微震
   vices(ch, dt); kusoChar(ch, dt);
   const R = ch.root.position;
@@ -2819,7 +3003,7 @@ function punchSandbags(p, yw, w = null, drunk = false) {
 const typing = () => document.activeElement === $('msg') || document.activeElement === $('nick') || !!document.activeElement?.closest?.('#live');
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 addEventListener('keydown', e => {
-  if (typing() || !st.entered) return;
+  if (typing() || !st.entered || st.dressing) return;
   if (shopOpen()) {                                  // 老李菸酒攤選單
     if (e.code === 'Escape' || e.code === 'KeyE') closeShop();
     if (e.code === 'KeyB') smokeNow(); if (e.code === 'KeyN') drinkNow();
@@ -2889,18 +3073,35 @@ $('swStyle').innerHTML = STYLES.map(([v, l]) => chip(v, l)).join('');
 $('swPrint').innerHTML = PRINTS.map(t => chip(t, t)).join('');
 $('swHat').innerHTML = HATS.map(([v, l]) => chip(v, l)).join('');
 $('swProp').innerHTML = PROPS.map(([v, l]) => chip(v, l)).join('');
-const PICKERS = { swTitle: 'title', swShirt: 'shirt', swStyle: 'style', swPrint: 'print', swHat: 'hat', swProp: 'prop' };
+$('swGender').innerHTML = chip('m', '👦 男生') + chip('f', '👧 女生');
+$('swAnimal').innerHTML = ANIMALS.map(([v, l]) => chip(v, l)).join('');
+const renderHair = () => { $('swHair').innerHTML = HAIRS[st.avatar.gender === 'f' ? 'f' : 'm'].map(([v, l]) => chip(v, l)).join(''); };
+renderHair();
+document.querySelectorAll('#mk [role=tab]').forEach(b => b.addEventListener('click', () => { st.avatar.type = b.dataset.t; applyAvatar(); }));
+$('orangeBtn').addEventListener('click', () => { st.avatar.orange = !st.avatar.orange; applyAvatar(); });
+const PICKERS = { swTitle: 'title', swShirt: 'shirt', swStyle: 'style', swPrint: 'print', swHat: 'hat', swProp: 'prop', swGender: 'gender', swHair: 'hair', swAnimal: 'animal' };
 for (const [id, key] of Object.entries(PICKERS)) $(id).addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  st.avatar[key] = key === 'shirt' ? +b.dataset.v : b.dataset.v; applyAvatar();
+  st.avatar[key] = key === 'shirt' ? +b.dataset.v : b.dataset.v;
+  if (key === 'gender') { st.avatar.hair = HAIRS[b.dataset.v][0][0]; if (b.dataset.v === 'm' && st.avatar.style === 'dress') st.avatar.style = 'tee'; renderHair(); }
+  applyAvatar();
 });
 $('nick').addEventListener('input', () => { st.avatar.name = $('nick').value.trim().slice(0, 10) || '無名股民'; applyAvatar(); });
 $('rnd').addEventListener('click', () => {
-  Object.assign(st.avatar, { shirt: pick(SHIRTS), style: pick(ids(STYLES)), print: pick(PRINTS), hat: pick(ids(HATS)), prop: pick(ids(PROPS).slice(1)), title: pick(TITLES) });
+  const gender = pick(['m', 'f']), styles = ids(STYLES).filter(v => gender === 'f' || v !== 'dress');
+  Object.assign(st.avatar, { type: Math.random() < 0.4 ? 'animal' : 'human', gender, hair: pick(ids(HAIRS[gender])), animal: pick(ids(ANIMALS)),
+    shirt: pick(SHIRTS), style: pick(styles), print: pick(PRINTS), hat: pick(ids(HATS)), prop: pick(ids(PROPS).slice(1)), title: pick(TITLES) });
+  renderHair();
   applyAvatar(); sfx.paper?.(); toast(`🎲 今日造型：${st.avatar.title}風`);
 });
 function applyAvatar() {
-  const a = st.avatar;
+  Object.assign(st.avatar, normAvatar(st.avatar));
+  const a = st.avatar, animal = a.type === 'animal';
+  document.querySelectorAll('#mk [role=tab]').forEach(b => { const on = b.dataset.t === a.type; b.setAttribute('aria-selected', on); b.style.background = on ? '#0f172a' : ''; b.style.color = on ? '#fde047' : ''; });
+  $('paneHuman').classList.toggle('hidden', animal); $('paneAnimal').classList.toggle('hidden', !animal); $('clothes').classList.toggle('hidden', animal);
+  $('swStyle').querySelector('[data-v=dress]').classList.toggle('hidden', a.gender !== 'f');
+  $('orangeBtn').classList.toggle('hidden', !(animal && a.animal === 'capybara'));
+  $('orangeBtn').textContent = `🍊 頭頂橘子：${a.orange ? '開' : '關'}${a.orange && !['none', 'shades'].includes(a.hat) ? '（戴帽子時先收起來）' : ''}`;
   for (const [id, key] of Object.entries(PICKERS)) $(id).querySelectorAll('button').forEach(b => {
     const on = b.dataset.v == a[key]; b.setAttribute('aria-pressed', on);
     if (key === 'shirt') { b.style.borderColor = on ? '#0f172a' : 'rgba(255,255,255,.8)'; return; }
@@ -2912,8 +3113,15 @@ function applyAvatar() {
   updateStatusBar();
   try { localStorage.setItem('stockpark.avatar', JSON.stringify(a)); } catch (e) {}
 }
+// 遊戲中換裝：叫回創角面板，鏡頭改成轉圈預覽；換好把 avatarConfig 同步給大家
+$('bDress').addEventListener('click', () => {
+  if (mode !== 'walk' || mini || me.car) { toast('先站起來、下車再換裝'); return; }
+  st.dressing = true; $('mk').style.display = ''; $('go').textContent = '✅ 換好了，回公園'; $('go').disabled = false;
+  if (document.body.classList.contains('coarse')) { $('side').classList.remove('open'); $('bMore').setAttribute('aria-expanded', 'false'); }
+});
 $('go').addEventListener('click', () => {
   $('mk').style.display = 'none';
+  if (st.dressing) { st.dressing = false; NET.send('look', { ...st.avatar }); return; }
   if (!st.entered) {
     st.entered = true; pos.set(0, 0, 12); $('side').classList.remove('hidden'); setMood(mood);
     sys(`歡迎 ${st.avatar.name} 進入台股大公園！`);
@@ -2951,7 +3159,7 @@ function loop() {
     if (me.drunkT > 0) { const a = Math.sin(now * 2.3) * 0.5, c = Math.cos(a), s2 = Math.sin(a); [vx, vz] = [vx * c - vz * s2, vx * s2 + vz * c]; }   // 微醺走路歪歪的
     pos.x += vx * sp * dt; pos.z += vz * sp * dt; yaw = Math.atan2(vx, vz);
   }
-  if (!st.entered) {                 // 建立角色中：原地慢慢自轉給你看
+  if (!st.entered || st.dressing) {  // 建立角色／換裝中：原地慢慢自轉給你看
     me.root.position.copy(pos); me.root.rotation.y += dt * 0.6;
   } else if (mode === 'walk') {
     pushOut(pos); pos.y = inArena(pos) ? ARENA_Y : 0;
@@ -3000,7 +3208,7 @@ function loop() {
   for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; f.t += dt; f.up(dt); if (f.t >= f.life) { scene.remove(f.o); f.o.material.dispose(); fx.splice(i, 1); } }
 
   // --- 第三人稱鏡頭（斜後方跟隨） ---
-  if (!st.entered) {                 // 預覽鏡頭：正面近拍，角色偏右（手機偏上），讓開左邊面板
+  if (!st.entered || st.dressing) {  // 預覽鏡頭：正面近拍，角色偏右（手機偏上），讓開左邊面板
     const W = innerWidth, H = innerHeight;
     camera.position.set(pos.x, 2.4, pos.z + (W < 768 ? 9.5 : 6.6)); camera.lookAt(pos.x, 1.55, pos.z);
     if (W >= 768) camera.setViewOffset(W, H, -W * 0.2, 0, W, H); else camera.setViewOffset(W, H, 0, H * 0.25, W, H);
@@ -3062,6 +3270,11 @@ function netConnect() {
     sys('與伺服器斷線，重新連線中…');
   });
   sock.on('player', addRemote);
+  sock.on('look', d => {               // 別人換了造型
+    const r = remotes.get(d?.id); if (!r) return;
+    r.avatar = { ...r.avatar, ...d }; r.name = d.name ?? r.name; r.title = d.title ?? r.title;
+    dressChar(r.ch, r.rich ? { ...r.avatar, ...RICH } : r.avatar, false); if (r.weapon) setWeapon(r.ch, r.weapon);
+  });
   sock.on('leave', d => removeRemote(d?.id));
   sock.on('state', onState);
   sock.on('chat', m => onChat(m));
