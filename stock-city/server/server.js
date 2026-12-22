@@ -21,7 +21,7 @@ const TAILWIND_FILE = path.join(__dirname, 'vendor', 'tailwind.js');   // 選用
 const MAX_PLAYERS = 60;
 
 /* ---------- 與前端共用的地圖常數（改地圖時兩邊一起改） ---------- */
-const BOUNDS = { x0: -58, x1: 58, z0: -60, z1: 36 };
+const BOUNDS = { x0: -58, x1: 74, z0: -60, z1: 36 };
 const ARENA = { x: 34, z: -20, h: 7 };
 const BENCH_COUNT = 8;                     // 與前端 BENCHES 數量一致
 const BOT_BENCH = 3;                         // 這張長椅固定給「套牢阿伯」睡
@@ -91,7 +91,7 @@ function pushChat(m, keep = !m.bot) {
 const sysMsg = (text, keep = true) => pushChat({ sys: true, text }, keep);
 
 io.on('connection', sock => {
-  let p = null, lastChat = 0, lastPunch = 0, lastFlex = 0;
+  let p = null, lastChat = 0, lastPunch = 0; const lastFlex = {};
 
   sock.on('join', (d, ack) => {
     if (typeof ack !== 'function' || p) return;
@@ -162,12 +162,27 @@ io.on('connection', sock => {
   // 炫富：撒錢、請吃雞排（有冷卻，避免洗版）
   sock.on('flex', d => {
     if (!p) return;
-    const now = Date.now(); if (now - lastFlex < 3500) return; lastFlex = now;
-    if (d?.kind === 'money') {
+    const kind = d?.kind, now = Date.now();
+    const cd = { money: 3500, chicken: 3500, smoke: 14000, drink: 14000, shrimp: 2000, ski: 4000 }[kind];
+    if (!cd || now - (lastFlex[kind] ?? 0) < cd) return; lastFlex[kind] = now;
+    if (kind === 'smoke' || kind === 'drink') {
+      sock.broadcast.emit('flex', { id: p.id, kind });
+      const sn = pick(['2330', '台積電', '鴻海', '聯發科', '長榮', '廣達', '0050']);
+      const lines = kind === 'smoke'
+        ? [`${p.name} 點了一支菸，望著 ${sn} 陷入沉思...`, `${p.name} 吐了一口煙：「這波是洗盤啦」`, `${p.name} 點了一支菸，回想當初 All-in 的那一刻...`, `${p.name} 抽著菸喃喃自語：「明天一定反彈」`]
+        : [`${p.name} 在老李菸酒攤乾了一瓶冰啤酒，進入微醺狀態`, `${p.name} 喝了一口：「賠錢的酒特別苦」`, `${p.name} 灌了一瓶，說要去擂台找主力算帳！`];
+      sysMsg(pick(lines), false);
+    }
+    if (kind === 'shrimp') sysMsg(`[釣蝦] ${p.name} 在阿榮釣蝦場釣到黃金大蝦王！`);
+    if (kind === 'ski') {
+      const m = Math.floor(num(d?.m, 0, 99999, 0)), bonus = Math.floor(num(d?.bonus, 0, 999999, 0));
+      if (m >= 300) sysMsg(`[滑雪] ${p.name} 在北海道滑了 ${m} 公尺，領到旅遊獎金 ${bonus} 元！`);
+    }
+    if (kind === 'money') {
       sock.broadcast.emit('flex', { id: p.id, kind: 'money' });
       sysMsg(`[炫富] ${p.name} 財富自由，正在${clean(d.area, 8) || '股市大道'}瘋狂撒錢！`);
     }
-    if (d?.kind === 'chicken') {
+    if (kind === 'chicken') {
       sock.broadcast.emit('flex', { id: p.id, kind: 'chicken' });
       sysMsg(`[請客] ${p.name} 在財富自由雞排攤請大家吃雞排＋珍奶！`);
       const thanks = ['謝謝乾爹！', '乾爹發大財！', '謝謝乾爹！珍奶半糖少冰', '乾爹我可以加一份嗎', '謝謝乾爹！明天繼續漲停'];
@@ -184,12 +199,14 @@ io.on('connection', sock => {
   });
 
   // 出拳／武器攻擊：廣播動作；在競技場裡打到別人就送 hit（睡覺中的不能打也不會被打）
-  sock.on('punch', () => {
+  sock.on('punch', d => {
     if (!p || p.bench !== -1) return;
     const now = Date.now(); if (now - lastPunch < 220) return; lastPunch = now;
     if (p.weapon && !inArena(p)) { p.weapon = null; io.emit('weapon', { id: p.id, w: null }); }
-    io.emit('punch', { id: p.id });
-    const [range, dmg] = WEAPONS[p.weapon] ?? [2.2, '-999'];
+    const drunk = !!d?.drunk;
+    io.emit('punch', { id: p.id, drunk });
+    let [range, dmg] = WEAPONS[p.weapon] ?? [2.2, '-999'];
+    if (drunk) dmg = '-' + (-dmg * 2);   // 醉拳 2 倍
     if (!inArena(p)) return;
     const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
     for (const q of players.values()) {
