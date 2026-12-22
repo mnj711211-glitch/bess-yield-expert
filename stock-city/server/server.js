@@ -23,6 +23,7 @@ const MAX_PLAYERS = 60;
 /* ---------- 與前端共用的地圖常數（改地圖時兩邊一起改） ---------- */
 const BOUNDS = { x0: -58, x1: 74, z0: -60, z1: 36 };
 const ARENA = { x: 34, z: -20, h: 7 };
+const PARK = { x: 34, z: 10, w: 30, d: 30 };      // 睡公園區（閃綠棒、搶紙箱都在這）
 const BENCH_COUNT = 8;                     // 與前端 BENCHES 數量一致
 const BOT_BENCH = 3;                         // 這張長椅固定給「套牢阿伯」睡
 // 換裝選項（要和前端 park-online.html 一致）
@@ -65,6 +66,7 @@ const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, '').tr
 const num = (v, a, b, d) => (Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d);
 const r2 = v => Math.round(v * 100) / 100;
 const pick = a => a[Math.floor(Math.random() * a.length)];
+const inPark = p => Math.abs(p.x - PARK.x) < PARK.w / 2 && Math.abs(p.z - PARK.z) < PARK.d / 2;
 const inArena = p => Math.abs(p.x - ARENA.x) < ARENA.h && Math.abs(p.z - ARENA.z) < ARENA.h;
 const pctTxt = v => (v > 0 ? '▲' : v < 0 ? '▼' : '') + Math.abs(v).toFixed(2) + '%';
 
@@ -108,7 +110,7 @@ io.on('connection', sock => {
       x: 0, y: 0, z: 12, yaw: Math.PI, bench: -1, weapon: null, car: false, rich: false,
     };
     players.set(sock.id, p);
-    ack({ ok: true, id: sock.id, players: [...players.values()].map(pub), benches: benchNames(), stocks: market, history });
+    ack({ ok: true, id: sock.id, players: [...players.values()].map(pub), benches: benchNames(), stocks: market, history, evt: evtSnapshot() });
     sock.broadcast.emit('player', pub(p));
     sysMsg(`${p.name} 進入台股大公園`, false);
   });
@@ -163,7 +165,7 @@ io.on('connection', sock => {
   sock.on('flex', d => {
     if (!p) return;
     const kind = d?.kind, now = Date.now();
-    const cd = { money: 3500, chicken: 3500, smoke: 14000, drink: 14000, shrimp: 2000, ski: 4000, sausage: 2500, garlic: 2500, flip: 4000, bless: 2500, laugh: 2500, zap: 4000 }[kind];
+    const cd = { money: 3500, chicken: 3500, smoke: 14000, drink: 14000, shrimp: 2000, ski: 4000, sausage: 2500, garlic: 2500, flip: 4000, bless: 2500, laugh: 2500, zap: 4000, claw: 3000, fistlose: 3000 }[kind];
     if (!cd || now - (lastFlex[kind] ?? 0) < cd) return; lastFlex[kind] = now;
     if (kind === 'smoke' || kind === 'drink') {
       sock.broadcast.emit('flex', { id: p.id, kind });
@@ -173,12 +175,13 @@ io.on('connection', sock => {
         : [`${p.name} 在老李菸酒攤乾了一瓶冰啤酒，進入微醺狀態`, `${p.name} 喝了一口：「賠錢的酒特別苦」`, `${p.name} 灌了一瓶，說要去擂台找主力算帳！`];
       sysMsg(pick(lines), false);
     }
-    if (['sausage', 'garlic', 'flip', 'bless', 'laugh', 'zap'].includes(kind)) {
+    if (['sausage', 'garlic', 'flip', 'bless', 'laugh', 'zap', 'claw', 'fistlose'].includes(kind)) {
       sock.broadcast.emit('flex', { id: p.id, kind });
       const sn = NAMES[d?.code] ?? '這檔股票';
       const text = {
         sausage: `[十八啦] ${p.name} 贏了香腸伯，拿到紅通通大香腸！`, garlic: `${p.name} 輸給香腸伯，被逼吃蒜頭配綠油精，嘴巴綠油油…`,
         flip: `[翻桌] ${p.name} 抓到香腸伯出老千，拿折疊椅扁老闆！`, bless: `[神明加持] ${p.name} 擲出聖杯，準備 All in ${sn}！`,
+        claw: `[保夾機] ${p.name} 在套牢保夾機夾到護盤基金！國家隊進場！`, fistlose: `[划酒拳] ${p.name} 划輸酒鬼阿伯，灌下一杯台股大跌苦瓜汁，開始天旋地轉！`,
         laugh: `${p.name} 問 ${sn} 擲出笑杯，韭菜公：你買的時候就註定套牢了還問`, zap: `[雷劈] ${p.name} 問 ${sn} 擲出陰杯，被雷劈成爆炸頭！`,
       }[kind];
       sysMsg(text, kind === 'bless' || kind === 'zap' || kind === 'flip');
@@ -215,6 +218,7 @@ io.on('connection', sock => {
     if (p.weapon && !inArena(p)) { p.weapon = null; io.emit('weapon', { id: p.id, w: null }); }
     const drunk = !!d?.drunk;
     io.emit('punch', { id: p.id, drunk });
+    if (evt?.kind === 'box' && inPark(p)) { shove(p); return; }
     let [range, dmg] = WEAPONS[p.weapon] ?? [2.2, '-999'];
     if (drunk) dmg = '-' + (-dmg * 2);   // 醉拳 2 倍
     if (!inArena(p)) return;
@@ -227,8 +231,48 @@ io.on('connection', sock => {
     }
   });
 
+  // 公園活動：看板呼叫
+  sock.on('summon', (d, ack) => {
+    if (!p) return; const done = typeof ack === 'function' ? ack : () => {};
+    if (evt) return done({ ok: false, reason: 'busy' });
+    const wait = 60_000 - (Date.now() - lastEvtEnd); if (wait > 0) return done({ ok: false, reason: 'cd', wait: Math.ceil(wait / 1000) });
+    startEvent(d?.kind === 'box' ? 'box' : 'dodge', p.name); done({ ok: true });
+  });
+  // 閃綠棒：被砸到（前端自己判定，伺服器記下並廣播變韭菜）
+  sock.on('dodge', () => {
+    if (!p || evt?.kind !== 'dodge' || evt.hit.has(p.id)) return;
+    evt.hit.add(p.id); sock.broadcast.emit('flex', { id: p.id, kind: 'leek' });
+  });
+  // 搶紙箱：鑽進去／出來
+  sock.on('box', d => {
+    const e = evt; if (!p || e?.kind !== 'box') return;
+    const mine = e.boxes.findIndex(b => b.owner === p.id);
+    if (d?.act === 'leave') { if (mine >= 0) freeBox(e, mine); return; }
+    const j = Math.floor(num(d?.j, 0, 99, -1)), b = e.boxes[j];
+    if (!b || b.owner || mine >= 0 || p.bench !== -1 || Date.now() - e.t0 < 2300 || Math.hypot(b.x - p.x, b.z - p.z) > 3) return;
+    b.owner = p.id; b.name = p.name; io.emit('boxes', { claim: j, id: p.id, name: p.name });
+  });
+  // 划酒拳
+  sock.on('fist', (d, ack) => {
+    if (!p) return; const done = typeof ack === 'function' ? ack : () => {};
+    if (d?.act === 'sit') {
+      if (fistSeats.includes(p.id)) return done({ ok: true });
+      const i = fistSeats.indexOf(null); if (i < 0) return done({ ok: false });
+      fistSeats[i] = p.id; const o = players.get(fistSeats[1 - i]);
+      done({ ok: true, opp: o?.name ?? null });
+      if (o) { fistSock(1 - i)?.emit('fist', { phase: 'start', opp: p.name }); sock.emit('fist', { phase: 'start', opp: o.name }); setTimeout(fistRoundStart, 1500); }
+    }
+    if (d?.act === 'pick') {
+      const i = fistSeats.indexOf(p.id); if (i < 0 || !fistLive || fistPicks[i] != null || !fistSeats[1 - i]) return;
+      fistPicks[i] = Math.floor(num(d.v, 0, 2, 0)); if (fistPicks[1 - i] != null) fistResolve();
+    }
+    if (d?.act === 'leave') fistLeave(p.id);
+  });
+
   sock.on('disconnect', () => {
     if (!p) return;
+    fistLeave(p.id);
+    if (evt?.kind === 'box') { const j = evt.boxes.findIndex(b => b.owner === p.id); if (j >= 0) freeBox(evt, j); }
     const hadBench = p.bench >= 0;
     freeBench(p); players.delete(p.id);
     io.emit('leave', { id: p.id });
@@ -236,6 +280,143 @@ io.on('connection', sock => {
     sysMsg(`${p.name} 離開了`, false);
   });
 });
+
+/* ---------- 公園活動：閃避外資綠棒、搶豪宅紙箱（同時只辦一個），每 4 分鐘輪流；每天 13:30 收盤空投 ---------- */
+const BOSS = { x: 34, z: -8.6 };
+const BRANDS = ['台積電 頂級豪宅', '法拉利 限量款', '0050 存股宅', '長榮 貨櫃屋', '鴻海 帝寶', '聯發科 景觀宅'];
+let evt = null, evtSeq = 0, nextEvt = Date.now() + 4 * 60_000, lastEvtEnd = 0, closeDropDay = '';
+const rnd = (a, b) => a + Math.random() * (b - a);
+function startEvent(kind, by) {
+  if (evt || !players.size) return false;
+  evt = { kind, id: ++evtSeq, t0: Date.now() };
+  if (kind === 'dodge') startDodge(by); else startBoxes(by);
+  return true;
+}
+function endEvent() { evt = null; lastEvtEnd = Date.now(); nextEvt = Date.now() + 4 * 60_000; }
+/** 新進來的人看到正在進行的活動 */
+function evtSnapshot() {
+  if (!evt) return null;
+  if (evt.kind === 'dodge') return { kind: 'dodge' };
+  return { kind: 'box', list: evt.boxes.map(b => ({ x: b.x, z: b.z, brand: b.brand, id: b.owner?.startsWith('npc:') ? undefined : b.owner ?? undefined, name: b.name ?? undefined, npc: b.owner?.startsWith('npc:') ? +b.owner.slice(4) : undefined })), npcs: evt.npcs.map(n => ({ name: n.name, x: n.x, z: n.z })) };
+}
+
+function startDodge(by) {
+  const e = evt; e.dur = 40; e.hit = new Set(); e.joined = new Set();
+  io.emit('dodge', { on: true, dur: e.dur });
+  sysMsg(`[外資出沒] ${by ? by + ' 挑釁外資，' : ''}外資大戶在睡公園區瘋狂倒貨！躲開綠棒撐到最後就是少年股神`, false);
+  const tick = () => {
+    if (evt !== e) return;
+    const inside = [...players.values()].filter(q => inPark(q) && q.bench === -1);
+    inside.forEach(q => e.joined.add(q.id));
+    const n = inside.length > 3 ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      const q = inside.length && Math.random() < 0.75 ? pick(inside) : null;
+      const tx = q ? q.x + rnd(-1.2, 1.2) : PARK.x + rnd(-13, 13), tz = q ? q.z + rnd(-1.2, 1.2) : PARK.z + rnd(-13, 13);
+      io.emit('dodge', { throw: { tx: r2(tx), tz: r2(tz), dur: 1.4, kind: Math.random() < 0.75 ? 'bar' : 'call' } });
+    }
+    if (Date.now() - e.t0 < e.dur * 1000) return setTimeout(tick, 650 + Math.random() * 450);
+    const winners = [...players.values()].filter(q => e.joined.has(q.id) && !e.hit.has(q.id) && inPark(q)).map(q => ({ id: q.id, name: q.name }));
+    io.emit('dodge', { on: false, winners });
+    sysMsg(winners.length ? `[少年股神] ${winners.map(w => w.name).join('、')} 在外資倒貨中全身而退，封為少年股神！` : '[外資出沒] 外資倒完貨收工，全公園都被套成韭菜…', winners.length > 0);
+    endEvent();
+  };
+  setTimeout(tick, 2000);
+}
+
+function startBoxes(by) {
+  const e = evt, humans = players.size, npcN = Math.max(0, 3 - humans), n = Math.max(1, humans + npcN - 1);
+  e.dur = 60; e.boxes = [];
+  for (let i = 0; i < n; i++) {
+    let x, z, k = 0;
+    do { x = PARK.x + rnd(-12, 12); z = PARK.z + rnd(-12, 12); } while (k++ < 20 && e.boxes.some(b => Math.hypot(b.x - x, b.z - z) < 4.5));
+    e.boxes.push({ x: r2(x), z: r2(z), brand: BRANDS[(evtSeq + i) % BRANDS.length], owner: null, name: null });
+  }
+  e.npcs = BOT_NAMES.slice(2, 2 + npcN).map((name, i) => ({ name, x: r2(PARK.x + (i % 2 ? 1 : -1) * 16), z: r2(PARK.z + rnd(-5, 5)), box: -1 }));
+  io.emit('boxes', { on: true, dur: e.dur, list: e.boxes.map(b => ({ x: b.x, z: b.z, brand: b.brand })), npcs: e.npcs.map(n => ({ name: n.name, x: n.x, z: n.z })) });
+  sysMsg(`[空投] ${by ? by + ' 搖旗呼叫，' : ''}頂級豪宅紙箱空投到睡公園區！只有 ${n} 箱，先搶先贏`, false);
+  e.npcs.forEach((_, i) => setTimeout(() => npcGo(e, i), 2600 + Math.random() * 1500));
+  setTimeout(() => {
+    if (evt !== e) return;
+    const w = e.boxes.filter(b => b.owner).map(b => b.name);
+    io.emit('boxes', { on: false });
+    sysMsg(w.length ? `[今晚睡豪宅] ${w.join('、')}` : '[空投] 紙箱被風吹走了，今晚大家睡長椅', w.length > 0);
+    endEvent();
+  }, e.dur * 1000);
+}
+/** NPC 朝最近的空紙箱跑過去，到了還空著就佔 */
+function npcGo(e, i) {
+  if (evt !== e) return; const npc = e.npcs[i]; if (npc.box >= 0) return;
+  const free = e.boxes.map((b, j) => [b, j]).filter(([b]) => !b.owner);
+  if (!free.length) return setTimeout(() => npcGo(e, i), 3000);
+  const [b, j] = free.sort((a, c) => Math.hypot(a[0].x - npc.x, a[0].z - npc.z) - Math.hypot(c[0].x - npc.x, c[0].z - npc.z))[0];
+  const t = Math.hypot(b.x - npc.x, b.z - npc.z) / 3.6 + 0.6;
+  io.emit('boxes', { npcMove: { i, x: b.x, z: b.z, t: r2(t) } });
+  setTimeout(() => {
+    if (evt !== e) return; npc.x = b.x; npc.z = b.z;
+    if (!b.owner) { b.owner = 'npc:' + i; b.name = npc.name; npc.box = j; io.emit('boxes', { claim: j, name: npc.name, npc: i }); }
+    else setTimeout(() => npcGo(e, i), 800);
+  }, t * 1000);
+}
+function freeBox(e, j, pushed) {
+  const b = e.boxes[j]; if (!b?.owner) return;
+  if (b.owner.startsWith('npc:')) { const i = +b.owner.slice(4); e.npcs[i].box = -1; e.npcs[i].z = b.z + 1.6; setTimeout(() => npcGo(e, i), 2500); }
+  b.owner = null; b.name = null;
+  io.emit('boxes', { free: j, pushed: !!pushed });
+}
+/** 搶紙箱時在公園出拳：把前面的人（或紙箱裡的 NPC）撞飛 */
+function shove(p) {
+  const e = evt, fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
+  const ahead = (x, z) => { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz); return d > 0.01 && d < 2.4 && (dx * fx + dz * fz) / d > 0.2 ? [dx / d, dz / d] : null; };
+  for (const q of players.values()) {
+    if (q === p || q.bench !== -1 || !inPark(q)) continue;
+    const a = ahead(q.x, q.z); if (!a) continue;
+    const j = e.boxes.findIndex(b => b.owner === q.id); if (j >= 0) freeBox(e, j, true);
+    io.emit('hit', { from: p.id, to: q.id, dx: r2(a[0]), dz: r2(a[1]), w: p.weapon, dmg: '撞飛！', shove: true });
+  }
+  e.boxes.forEach((b, j) => { if (b.owner?.startsWith('npc:') && ahead(b.x, b.z)) freeBox(e, j, true); });
+}
+
+/* ---------- 划酒拳桌：兩個位子，坐滿就開打；7 秒沒出拳幫你亂出 ---------- */
+const fistSeats = [null, null]; let fistPicks = [null, null], fistTimer = null, fistRound = 0, fistLive = false;
+const fistSock = i => fistSeats[i] && io.sockets.sockets.get(fistSeats[i]);
+const fistBeats = (a, b) => (a === 0 && b === 2) || (a === 1 && b === 0) || (a === 2 && b === 1);
+function fistRoundStart() {
+  if (!fistSeats[0] || !fistSeats[1]) return;
+  fistPicks = [null, null]; fistLive = true; const r = ++fistRound;
+  [0, 1].forEach(i => fistSock(i)?.emit('fist', { phase: 'round' }));
+  clearTimeout(fistTimer);
+  fistTimer = setTimeout(() => { if (r !== fistRound) return; fistPicks = fistPicks.map(v => v ?? Math.floor(Math.random() * 3)); fistResolve(); }, 7000);
+}
+function fistResolve() {
+  clearTimeout(fistTimer); fistLive = false; const [a, b] = fistPicks, r = fistRound;
+  const loser = a === b ? -1 : fistBeats(a, b) ? 1 : 0;
+  [0, 1].forEach(i => fistSock(i)?.emit('fist', { phase: 'result', mine: fistPicks[i], theirs: fistPicks[1 - i], lose: loser < 0 ? null : loser === i }));
+  if (loser >= 0) {
+    const L = players.get(fistSeats[loser]), W = players.get(fistSeats[1 - loser]);
+    if (L) { fistSock(loser)?.broadcast.emit('flex', { id: L.id, kind: 'fistlose' }); sysMsg(`[划酒拳] ${L.name} 划輸 ${W?.name ?? '對手'}，${pick(['灌下一杯台股大跌苦瓜汁', '乾了一杯加厚威士忌'])}，開始天旋地轉！`, false); }
+  }
+  setTimeout(() => { if (r === fistRound) fistRoundStart(); }, 3000);
+}
+function fistLeave(id) {
+  const i = fistSeats.indexOf(id); if (i < 0) return;
+  fistSeats[i] = null; clearTimeout(fistTimer); fistRound++; fistLive = false;
+  fistSock(1 - i)?.emit('fist', { phase: 'left' });
+}
+
+/** 台北時間：星期、分鐘數、日期 */
+function taipeiNow() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Taipei', weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+    .formatToParts(new Date()).map(x => [x.type, x.value]));
+  return { wd: parts.weekday, hm: (+parts.hour % 24) * 60 + +parts.minute, day: `${parts.year}${parts.month}${parts.day}` };
+}
+setInterval(() => {
+  if (!players.size || evt) return;
+  const t = taipeiNow();
+  if (!['Sat', 'Sun'].includes(t.wd) && t.hm >= 810 && t.hm < 815 && closeDropDay !== t.day) {   // 13:30 收盤空投
+    closeDropDay = t.day; sysMsg('[收盤空投] 13:30 收盤啦！今天的頂級豪宅紙箱來了', false); startEvent('box'); return;
+  }
+  if (Date.now() > nextEvt) startEvent(evtSeq % 2 ? 'box' : 'dodge');
+}, 10_000);
 
 /* ---------- 每 0.1 秒廣播所有人位置 ---------- */
 setInterval(() => {

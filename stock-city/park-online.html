@@ -1413,7 +1413,7 @@ function vices(ch, dt) {
     if (ch.drinkT <= 0) { ch.bottle.visible = false; ch.prop.visible = !ch.weaponId; ch.weapon.visible = true; ch.armR.rotation.z = 0; }
   }
   if (ch.drunkT > 0) {
-    ch.drunkT -= dt; ch.drunkTag.position.y = ch.topY + 1.35 + Math.sin(performance.now() * 0.004) * 0.08;
+    ch.drunkT -= dt; if (ch.drunkTag) ch.drunkTag.position.y = ch.topY + 1.35 + Math.sin(performance.now() * 0.004) * 0.08;
     ch.pose.rotation.z = Math.sin(performance.now() * 0.0025) * 0.12;
     if ((ch.starT2 -= dt) <= 0) { ch.starT2 = 0.3; const R = ch.root.position; burst(R.x, R.y + ch.topY - 0.2, R.z, { colors: [0xfff59d, 0xffee58], n: 2, speed: 0.8, life: 0.8, grav: -0.6, size: 0.45 }); }
     if (ch.drunkT <= 0) { dispose(ch.drunkTag); ch.drunkTag = null; ch.pose.rotation.z = 0; }
@@ -1553,6 +1553,7 @@ function endZap(ch) {
 }
 /** 每幀：各角色的 KUSO 特效（animChar 會呼叫） */
 function kusoChar(ch, dt) {
+  park2Char(ch, dt);
   if (ch.sausageT > 0) {
     ch.sausageT -= dt; ch.sausage.visible = !ch.weaponId;
     if (ch.sausageT <= 0) { ch.sausage.visible = false; ch.prop.visible = !ch.weaponId; }
@@ -1613,6 +1614,7 @@ function kusoMsg(kind, code) {
   return {
     sausage: `[十八啦] ${n} 贏了香腸伯，拿到紅通通大香腸！`, garlic: `${n} 輸給香腸伯，被逼吃蒜頭配綠油精，嘴巴綠油油…`,
     flip: `[翻桌] ${n} 抓到香腸伯出老千，拿折疊椅扁老闆！`, bless: `[神明加持] ${n} 擲出聖杯，準備 All in ${nameOf(code)}！`,
+    claw: `[保夾機] ${n} 在套牢保夾機夾到護盤基金！國家隊進場！`, fistlose: `[划酒拳] ${n} 划輸酒鬼阿伯，灌下一杯台股大跌苦瓜汁，開始天旋地轉！`,
     laugh: `${n} 問 ${nameOf(code)} 擲出笑杯，韭菜公：你買的時候就註定套牢了還問`, zap: `[雷劈] ${n} 問 ${nameOf(code)} 擲出陰杯，被雷劈成爆炸頭！`,
   }[kind];
 }
@@ -1794,6 +1796,496 @@ const templeGame = {
     } else { x.font = `900 26px ${FONT}`; x.fillStyle = '#ffe14a'; x.fillText('選好股票，按 Space 擲筊', 360, 380); }
   },
 };
+
+/* ===================================================================
+ * 8f. 公園 KUSO 活動 2：套牢保夾機、閃避外資綠棒、划酒拳、搶豪宅紙箱
+ *   閃綠棒／搶紙箱：連線時由伺服器主持（大家看到同一場）；單機時由 LOCAL 自己主持
+ * =================================================================== */
+const CLAW = { x: 63.6, z: 30 }, clawSpot = { x: 61.3, z: 30 };       // 保夾機（香腸攤旁，面向西）
+const FIST = { x: 55.2, z: 7.4 };                                      // 划酒拳桌（老李菸酒攤南邊）
+const DODGE_SIGN = { x: 47, z: -3.4 }, BOX_SIGN = { x: 20.6, z: 23 };   // 公園看板：挑釁外資／呼叫空投
+const BOSS_POS = { x: 34, z: -8.6 };                                   // 外資大戶站的位置（公園南邊）
+const chOf = id => (id === 'me' || (id && id === NET.id)) ? me : remotes.get(id)?.ch;
+const lookOf = name => { const b = BOTS.find(b => b.name === name); return b ? { ...b, title: '' } : { name, shirt: pick(SHIRTS), style: 'tee', hat: 'none', prop: 'none', title: '' }; };
+function dropChar(ch) { if (!ch) return; ch.root.traverse(o => { if (o.isSprite) { o.material.map?.dispose(); o.material.dispose(); } }); scene.remove(ch.root); }
+
+/** 公園看板：兩根柱子＋看板 */
+function signBoard(x, z, ry, title, sub, bg) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = ry; scene.add(g);
+  [-0.9, 0.9].forEach(px => box(0.12, 2.6, 0.12, 0x6b6b6b, px, 1.3, 0, g));
+  const t = canvasTex(256, 128, (c, w, h) => {
+    c.fillStyle = bg; c.fillRect(0, 0, w, h); c.strokeStyle = '#fff'; c.lineWidth = 6; c.strokeRect(4, 4, w - 8, h - 8);
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `900 38px ${FONT}`; c.fillText(title, w / 2, 46); c.font = `bold 22px ${FONT}`; c.fillText(sub, w / 2, 96);
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.1), new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide })); m.position.y = 2.1; g.add(m);
+  colliders.push({ x, z, hw: 0.35, hd: 0.35 });
+}
+signBoard(DODGE_SIGN.x, DODGE_SIGN.z, 0, '⚠ 外資出沒注意', 'E 挑釁外資・躲綠棒當股神', '#2e7d32');
+signBoard(BOX_SIGN.x, BOX_SIGN.z, Math.PI / 2, '📦 豪宅紙箱空投區', 'E 搖旗呼叫・箱子比人少', '#8d5a2b');
+
+{ // 🕹️ 套牢保夾機：粉紅機台、玻璃櫃、裡面一堆「股票周邊」
+  const g = new THREE.Group(); g.position.set(CLAW.x, 0, CLAW.z); g.rotation.y = -Math.PI / 2; scene.add(g);   // 本地 +z 朝西（玩家那邊）
+  box(1.8, 1.0, 1.6, 0xe91e63, 0, 0.5, 0, g);
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.5, 1.5), new THREE.MeshLambertMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.25, depthWrite: false })); glass.position.y = 1.75; g.add(glass);
+  [-1, 1].forEach(sx => [-1, 1].forEach(sz => box(0.08, 1.5, 0.08, 0xffeb3b, sx * 0.85, 1.75, sz * 0.75, g)));
+  box(1.86, 0.5, 1.66, 0xe91e63, 0, 2.75, 0, g);
+  const st2 = canvasTex(256, 64, (c, w, h) => { c.fillStyle = '#ffeb3b'; c.fillRect(0, 0, w, h); c.fillStyle = '#c2185b'; c.font = `900 40px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('套牢保夾機', w / 2, h / 2 + 2); });
+  const sp = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.42), new THREE.MeshBasicMaterial({ map: st2 })); sp.position.set(0, 2.75, 0.84); g.add(sp);
+  [0x2e7d32, 0x455a64, 0xf57c00, 0xc62828, 0x2e7d32, 0xf57c00, 0x455a64].forEach((c, i) => { const b = box(0.32, 0.22, 0.26, c, -0.55 + (i % 4) * 0.36, 1.12 + (i > 3 ? 0.2 : 0), -0.3 + (i % 3) * 0.3, g); b.rotation.y = i; });
+  box(0.04, 0.5, 0.04, 0xcccccc, 0.2, 2.25, 0, g); [-1, 0, 1].forEach(k => { const p = box(0.04, 0.26, 0.04, 0xcccccc, 0.2 + k * 0.08, 1.95, 0, g); p.rotation.z = k * 0.4; });
+  box(0.5, 0.06, 0.4, 0x222222, 0.45, 1.02, 0.82, g);                   // 出貨口
+  const lt = new THREE.PointLight(0xff4fa0, 8, 5, 1.5); lt.position.set(0, 2.3, 1.2); g.add(lt);
+  colliders.push({ x: CLAW.x, z: CLAW.z, hw: 0.85, hd: 0.95 });
+}
+{ // 🍶 划酒拳桌：紅色塑膠圓桌、兩張紅凳、桌上幾瓶酒
+  const g = new THREE.Group(); g.position.set(FIST.x, 0, FIST.z); scene.add(g);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.08, 18), lam(0xd32f2f)); top.position.y = 0.72; top.castShadow = true; g.add(top);
+  box(0.1, 0.7, 0.1, 0xb71c1c, 0, 0.35, 0, g);
+  [-1.15, 1.15].forEach(z => { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.45, 12), lam(0xe53935)); s.position.set(0, 0.23, z); g.add(s); });
+  [[-0.25, 0.1], [0.15, -0.2], [0.3, 0.25]].forEach(([x, z]) => { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.32, 8), lam(0x2e7d32, { emissive: 0x062206 })); b.position.set(x, 0.92, z); g.add(b); });
+  colliders.push({ x: FIST.x, z: FIST.z, hw: 0.6, hd: 0.6 });
+}
+let drunkUncle = null;                                // 酒鬼阿伯：划酒拳的 NPC 對手
+
+/* ---------- 共用角色特效：變韭菜、少年股神光環、天旋地轉 ---------- */
+const LEEK_SEC = 10, GOD_SEC = 90;
+function becomeLeek(ch, sec = LEEK_SEC) {
+  ch.leekT = sec;
+  if (!ch.leekForm) {
+    const g = new THREE.Group(); ch.root.add(g);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 1.1, 12), lam(0xf5f5f0)); stem.position.y = 0.55; g.add(stem);
+    for (let i = 0; i < 6; i++) { const l = new THREE.Mesh(new THREE.ConeGeometry(0.12, 1.3, 5), lam(0x2e9b3a)); const a = i / 6 * Math.PI * 2; l.position.set(Math.cos(a) * 0.12, 1.65, Math.sin(a) * 0.12); l.rotation.set(Math.sin(a) * 0.45, 0, -Math.cos(a) * 0.45); g.add(l); }
+    [-0.12, 0.12].forEach(x => box(0.07, 0.07, 0.04, 0x111111, x, 0.85, 0.3, g));
+    ch.leekForm = g;
+  }
+  ch.leekForm.visible = true; ch.pose.visible = false;
+  say(ch, '被綠棒砸成韭菜了…', 3);
+  if (ch === me) { mode = 'leek'; keys.clear(); }
+}
+function startGod(ch, sec = GOD_SEC) {
+  ch.godT = sec; ch.gsT = 0;
+  if (!ch.godLight) { ch.godLight = new THREE.PointLight(0xffd54f, 0, 9, 1.3); ch.godLight.position.y = 2.6; ch.root.add(ch.godLight); }
+  dispose(ch.godTag); ch.godTag = textSprite('★少年股神★', { fg: '#ffe14a', bg: 'rgba(120,60,0,.88)', size: 44, scale: 0.014 }); ch.godTag.position.y = ch.topY + 0.75; ch.root.add(ch.godTag);
+  say(ch, '我就是少年股神！', 3);
+}
+/** 每幀（kusoChar 會呼叫）：韭菜蹦跳、股神發光、天旋地轉倒數 */
+function park2Char(ch, dt) {
+  if (ch.leekT > 0) {
+    ch.leekT -= dt; const t = performance.now() / 1000;
+    ch.leekForm.position.y = Math.abs(Math.sin(t * 7)) * 0.7; ch.leekForm.rotation.y += dt * 3;
+    if (ch.leekT <= 0) { ch.leekForm.visible = false; ch.pose.visible = !ch.inBox; if (ch === me && mode === 'leek') mode = 'walk'; }
+  }
+  if (ch.godT > 0) {
+    ch.godT -= dt; ch.gsT -= dt;
+    ch.godLight.intensity = 30 + Math.sin(performance.now() * 0.006) * 12;
+    if (ch.gsT <= 0) { ch.gsT = 0.25; const R = ch.root.position; burst(R.x + rnd(-0.4, 0.4), R.y + 1 + rnd(0, 1.5), R.z + rnd(-0.4, 0.4), { colors: [0xffd700, 0xfff59d], n: 1, speed: 0.8, life: 0.9, grav: -1.5, size: 0.5 }); }
+    if (ch.godT <= 0) { ch.godLight.intensity = 0; dispose(ch.godTag); ch.godTag = null; }
+  }
+  if (ch.dizzyT > 0) ch.dizzyT -= dt;
+}
+
+/* ---------- 🕹️ 保夾機小遊戲：爪子「摸到就鬆開」 ---------- */
+const CLAW_PRIZES = [
+  { name: '高股息 ETF', color: '#2e7d32', gain: 120, line: '存股族最愛，等著領息' },
+  { name: '外資空單', color: '#455a64', gain: 60, line: '空單在手，晚上睡得著嗎' },
+  { name: '當沖保證金', color: '#f57c00', gain: 300, line: '保證金回來了！明天再沖' },
+  { name: '護盤基金', color: '#c62828', gain: 888, line: '國家隊進場！', rare: true },
+];
+const clawGame = {
+  title: '🕹️ 套牢保夾機', help: '←/→（手機按 ◀ ▶）移動爪子，Space 或點畫面中間下爪，一次 10 元。爪子是標準台灣保夾機物理：摸到很容易鬆開…', pad: true,
+  start() { this.state = 'move'; this.cx = 420; this.cy = 70; this.steer = 0; this.grab = null; this.msg = ''; if (!this.items || this.items.length < 6) this.fill(); this.paint(); },
+  fill() {
+    this.items = Array.from({ length: 11 }, () => { const r = Math.random(); return { k: r < 0.07 ? 3 : r < 0.42 ? 0 : r < 0.7 ? 1 : 2, x: rnd(220, 660), y: rnd(318, 352), rest: 0, rot: rnd(-0.35, 0.35), fall: false }; });
+    this.items.forEach(it => it.rest = it.y);
+  },
+  paint() { $('miniAct').innerHTML = `<button data-act="drop" class="px-3 h-10 rounded-lg bg-pink-600 font-bold">🕹️ 下爪（10 元）<kbd class="fine-only text-xs opacity-70">Space</kbd></button>`; },
+  act(a) { if (a === 'drop') this.action(); },
+  action() {
+    if (this.state === 'move') {
+      if (st.cash < 10) { this.msg = '錢包不夠 10 元，先去釣蝦、滑雪賺一點'; return; }
+      addCash(-10); this.state = 'drop'; this.msg = ''; sfx.swing();
+    } else if (this.state === 'result' && this.rt > 0.5) { this.state = 'move'; this.cy = 70; this.msg = ''; this.won = null; if (this.items.length < 6) this.fill(); }
+  },
+  tap(mx) { if (this.state === 'move' && mx < MW * 0.3) this.steer = -1; else if (this.state === 'move' && mx > MW * 0.7) this.steer = 1; else this.action(); },
+  release() { this.steer = 0; },
+  end() { this.steer = 0; },
+  grabIt() {
+    const near = this.items.filter(it => !it.fall && Math.abs(it.x - this.cx) < 46).sort((a, b) => a.y - b.y)[0];
+    this.grab = near ?? null; if (!near) return;
+    const r = Math.random(); this.fate = r < 0.55 ? 'lift' : r < 0.8 ? 'edge' : 'win'; this.slipY = rnd(110, 250);
+  },
+  slip(msg) { const it = this.grab; it.fall = true; it.rest = rnd(318, 352); this.grab = null; this.msg = msg; sfx.buzz(); },
+  fail(msg) { this.state = 'result'; this.rt = 0; this.won = null; this.msg = msg ?? this.msg; },
+  win() {
+    const it = this.grab; this.items.splice(this.items.indexOf(it), 1); this.grab = null;
+    const pz = CLAW_PRIZES[it.k]; this.won = pz; addCash(pz.gain); this.state = 'result'; this.rt = 0; this.msg = pz.line; sfx.cash();
+    if (pz.rare) kuso('claw'); toast(`🕹️ 夾到「${pz.name}」+${pz.gain} 元`);
+  },
+  tick(dt) {
+    const k = ((keys.has('KeyA') || keys.has('ArrowLeft') ? -1 : 0) + (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0)) || this.steer;
+    if (this.state === 'move') this.cx = clamp(this.cx + k * 260 * dt, 190, 680);
+    if (this.state === 'drop') { this.cy += 330 * dt; if (this.cy >= 318) { this.cy = 318; this.state = 'close'; this.at = 0; } }
+    if (this.state === 'close') { this.at += dt; if (this.at > 0.35) { this.grabIt(); this.state = 'lift'; if (this.grab) this.msg = '夾到了！？'; } }
+    if (this.state === 'lift') {
+      this.cy -= 220 * dt;
+      if (this.grab) { this.grab.x = this.cx; this.grab.y = this.cy + 52; if (this.fate === 'lift' && this.cy < this.slipY) this.slip('差一點就解套…結果又滑下去了'); }
+      if (this.cy <= 70) { this.cy = 70; if (this.grab) this.state = 'carry'; else this.fail(this.msg === '夾到了！？' || !this.msg ? '爪子撈空氣…' : this.msg); }
+    }
+    if (this.state === 'carry') {
+      this.cx -= 250 * dt; this.grab.x = this.cx; this.grab.y = this.cy + 52;
+      if (this.fate === 'edge' && this.cx < 185) { this.slip('就差一點點！卡在洞口邊又掉回去'); this.fail(); }
+      else if (this.cx <= 85) this.win();
+    }
+    for (const it of this.items) if (it.fall) { it.y += 420 * dt; if (it.y >= it.rest) { it.y = it.rest; it.fall = false; } }
+    if (this.state === 'result') this.rt += dt;
+    this.draw();
+  },
+  draw() {
+    const x = mctx, t = this.t;
+    x.fillStyle = '#3a0d2a'; x.fillRect(0, 0, MW, MH);
+    x.fillStyle = '#ffd1e8'; x.fillRect(130, 40, 570, 350); x.fillStyle = 'rgba(190,232,255,.35)'; x.fillRect(140, 50, 550, 330);
+    x.fillStyle = '#e91e63'; x.fillRect(120, 380, 590, 60); x.fillRect(120, 20, 590, 26);
+    x.fillStyle = '#222'; x.fillRect(30, 300, 110, 90); x.fillStyle = '#ffeb3b'; x.fillRect(30, 292, 150, 10);          // 出貨洞
+    x.fillStyle = '#fff'; x.font = `bold 16px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('出貨口', 85, 345);
+    x.fillStyle = '#ffeb3b'; x.font = `900 18px ${FONT}`; x.fillText('套牢保夾機・保證夾到（才怪）', 415, 33);
+    const drawItem = it => {
+      const pz = CLAW_PRIZES[it.k]; x.save(); x.translate(it.x, it.y); x.rotate(it === this.grab ? 0 : it.rot);
+      x.fillStyle = pz.color; x.beginPath(); x.roundRect(-46, -20, 92, 40, 8); x.fill(); x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = 2; x.stroke();
+      x.fillStyle = '#fff'; x.font = `bold 13px ${FONT}`; x.fillText(pz.name, 0, 1); if (pz.rare) { x.fillStyle = '#ffeb3b'; x.fillText('★', 38, -12); } x.restore();
+    };
+    this.items.filter(it => it !== this.grab).forEach(drawItem);
+    // 爪子：繩子＋左右兩爪（下去打開、夾起合上）
+    const open = this.state === 'move' || this.state === 'drop' ? 1 : this.state === 'close' ? 1 - this.at / 0.35 : this.grab ? 0.15 : 0.35;
+    x.strokeStyle = '#bbb'; x.lineWidth = 3; x.beginPath(); x.moveTo(this.cx, 46); x.lineTo(this.cx, this.cy); x.stroke();
+    x.fillStyle = '#9e9e9e'; x.fillRect(this.cx - 18, this.cy - 8, 36, 16);
+    [-1, 1].forEach(s => { x.save(); x.translate(this.cx + s * 14, this.cy + 6); x.rotate(s * (0.15 + open * 0.55)); x.fillStyle = '#cfcfcf'; x.fillRect(-4, 0, 8, 44); x.fillRect(s > 0 ? -12 : 0, 38, 12, 6); x.restore(); });
+    if (this.grab) drawItem(this.grab);
+    if (this.msg) { x.font = `900 22px ${FONT}`; x.lineWidth = 6; x.strokeStyle = 'rgba(0,0,0,.6)'; x.strokeText(this.msg, 415, 76); x.fillStyle = '#fff'; x.fillText(this.msg, 415, 76); }
+    if (this.state === 'move') { x.font = `bold 18px ${FONT}`; x.fillStyle = '#ffeb3b'; x.fillText('◀ ▶ 對準 → Space 下爪（10 元）', 415, 410); }
+    if (this.state === 'result') {
+      if (this.won) { x.font = `900 34px ${FONT}`; x.lineWidth = 7; x.strokeStyle = '#000'; x.strokeText(`夾到「${this.won.name}」！+${this.won.gain} 元`, 415, 200); x.fillStyle = '#ffeb3b'; x.fillText(`夾到「${this.won.name}」！+${this.won.gain} 元`, 415, 200); }
+      else if (Math.sin(t * 8) > -0.3) { x.font = `900 40px ${FONT}`; x.lineWidth = 8; x.strokeStyle = '#fff'; x.strokeText('再投 10 元即可凹單', 415, 200); x.fillStyle = '#e91e63'; x.fillText('再投 10 元即可凹單', 415, 200); }
+      x.font = `bold 18px ${FONT}`; x.fillStyle = '#ffeb3b'; x.fillText('Space 再來一次', 415, 410);
+    }
+  },
+};
+
+/* ---------- 🍶 划酒拳（剪刀石頭布）：連線時找真人，沒人就跟酒鬼阿伯划 ---------- */
+const FIST_HANDS = ['✌️', '✊', '🖐️'], FIST_NAMES = ['剪刀', '石頭', '布'];
+const fistBeats = (a, b) => (a === 0 && b === 2) || (a === 1 && b === 0) || (a === 2 && b === 1);
+function fistPenalty() {
+  startDrink(me); me.dizzyT = Math.min(45, Math.max(0, me.dizzyT || 0) + 15); sfx.glass();
+  toast(`🍶 划輸了！乾一杯${pick(['台股大跌苦瓜汁', '加厚威士忌'])}，天旋地轉 ${Math.ceil(me.dizzyT)} 秒、方向鍵相反`);
+}
+const fistGame = {
+  title: '🍶 划酒拳（剪刀石頭布）', help: '按 1 剪刀、2 石頭、3 布（或點按鈕）。輸的人乾一杯台股大跌苦瓜汁，畫面天旋地轉、走路方向相反！連線時會等其他股民坐下來，等不到就跟酒鬼阿伯划。',
+  start() {
+    this.phase = null; this.pvp = false; this.win = 0; this.lose = 0; this.mine = this.theirs = null; this.res = null; this.msg = '';
+    if (NET.joined) {
+      this.state = 'wait'; this.wait = 8; this.opp = null;
+      NET.send('fist', { act: 'sit' }, r => { if (mini !== this) return; if (!r?.ok) this.vsNpc('拳桌兩個位子都有人了，先跟阿伯划'); else if (!r.opp) this.msg = '坐下了，等其他股民來划…'; });
+    } else this.vsNpc();
+    this.paint();
+  },
+  end() { if (NET.joined) NET.send('fist', { act: 'leave' }); },
+  vsNpc(msg) { if (this.pvp) return; this.state = 'npc'; this.opp = '酒鬼阿伯'; this.msg = msg ?? '阿伯：來來來，輸的喝！'; this.round(); },
+  round() { this.phase = 'pick'; this.cd = this.pvp ? 6.5 : 4; this.mine = this.theirs = null; this.res = null; this.paint(); },
+  paint() {
+    $('miniAct').innerHTML = this.phase === 'pick' && this.state !== 'wait'
+      ? FIST_HANDS.map((h, i) => `<button data-act="p${i}" class="px-3 h-11 rounded-lg font-bold text-lg ${this.mine === i ? 'bg-amber-400 text-slate-900' : 'bg-white/15'}">${h} ${FIST_NAMES[i]}<kbd class="fine-only text-xs opacity-60 ml-1">${i + 1}</kbd></button>`).join('') : '';
+  },
+  act(a) { if (/^p[0-2]$/.test(a)) this.pick(+a[1]); },
+  key(code) { const m = /^Digit([1-3])$/.exec(code); if (m) this.pick(m[1] - 1); },
+  tap() {},
+  action() {},
+  pick(v) {
+    if (this.phase !== 'pick' || this.mine != null || this.state === 'wait') return;
+    this.mine = v; sfx.swing(); this.paint();
+    if (this.pvp) { NET.send('fist', { act: 'pick', v }); this.msg = '出好了，等對手…'; }
+    else { this.theirs = Math.floor(Math.random() * 3); this.show(this.mine === this.theirs ? null : !fistBeats(this.mine, this.theirs)); }
+  },
+  show(lose) {
+    this.phase = 'show'; this.at = 0; this.res = lose == null ? 'draw' : lose ? 'lose' : 'win'; this.paint();
+    if (lose === true) { this.lose++; fistPenalty(); if (!this.pvp && !NET.send('flex', { kind: 'fistlose' })) sys(kusoMsg('fistlose')); }
+    if (lose === false) { this.win++; sfx.cheer(); }
+    if (!this.pvp) setTimeout(() => { if (mini === this && !this.pvp) this.round(); }, 2400);
+  },
+  onNet(d) {
+    if (mini !== this || !d) return;
+    if (d.phase === 'start') { this.pvp = true; this.state = 'pvp'; this.opp = d.opp; this.phase = 'ready'; this.msg = `${d.opp} 坐下來了！準備划拳`; this.paint(); }
+    if (d.phase === 'round' && this.pvp) { this.msg = ''; this.round(); }
+    if (d.phase === 'result' && this.pvp) { this.mine = d.mine; this.theirs = d.theirs; this.show(d.lose); }
+    if (d.phase === 'left') { this.pvp = false; this.vsNpc('對手跑掉了…換酒鬼阿伯陪你划'); }
+  },
+  tick(dt) {
+    if (this.state === 'wait') { this.wait -= dt; if (this.wait <= 0) { NET.send('fist', { act: 'leave' }); this.vsNpc('等不到人，酒鬼阿伯：我陪你划啦！'); } }
+    if (this.phase === 'pick') { this.cd -= dt; if (this.cd <= 0 && this.mine == null && !this.pvp) this.pick(Math.floor(Math.random() * 3)); }
+    if (this.phase === 'show') this.at += dt;
+    this.draw();
+  },
+  draw() {
+    const x = mctx, t = this.t;
+    x.fillStyle = '#4a1010'; x.fillRect(0, 0, MW, MH);
+    x.fillStyle = '#c62828'; x.beginPath(); x.ellipse(MW / 2, 240, 300, 150, 0, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#e53935'; x.beginPath(); x.ellipse(MW / 2, 232, 290, 140, 0, 0, Math.PI * 2); x.fill();
+    for (let i = 0; i < 3; i++) { x.fillStyle = '#2e7d32'; x.fillRect(500 + i * 26, 180 - (i % 2) * 8, 16, 46); x.fillStyle = '#c8e6c9'; x.fillRect(503 + i * 26, 172 - (i % 2) * 8, 10, 10); }
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = `bold 20px ${FONT}`; x.fillStyle = '#ffcdd2'; x.fillText(`對手：${this.opp ?? '…'}`, MW / 2, 28); x.fillText(`你：${st.avatar.name}　勝 ${this.win}・敗 ${this.lose}`, MW / 2, MH - 22);
+    if (this.state === 'wait') {
+      x.font = `900 30px ${FONT}`; x.fillStyle = '#fff'; x.fillText('等其他股民坐下來划拳…', MW / 2, 210);
+      x.font = `bold 20px ${FONT}`; x.fillStyle = '#ffe14a'; x.fillText(`${Math.ceil(this.wait)} 秒後換酒鬼阿伯陪你划`, MW / 2, 255); return;
+    }
+    const shake = this.phase === 'pick' ? Math.sin(t * 14) * 16 : 0;
+    x.font = `110px ${FONT}`;
+    x.fillText(this.phase === 'show' ? FIST_HANDS[this.theirs] : '✊', MW / 2, 140 + shake);
+    x.fillText(this.phase === 'show' || this.mine != null ? FIST_HANDS[this.mine] : '✊', MW / 2, 330 - shake);
+    if (this.phase === 'pick') {
+      const words = ['剪刀', '石頭', '布！']; const i = clamp(2 - Math.floor(this.cd), 0, 2);
+      x.font = `900 40px ${FONT}`; x.lineWidth = 7; x.strokeStyle = 'rgba(0,0,0,.6)'; x.strokeText(words.slice(0, i + 1).join('、'), MW / 2, 236); x.fillStyle = '#ffe14a'; x.fillText(words.slice(0, i + 1).join('、'), MW / 2, 236);
+      x.font = `bold 18px ${FONT}`; x.fillStyle = '#fff'; x.fillText(this.mine == null ? '按 1 剪刀・2 石頭・3 布' : this.msg || '出好了！', MW / 2, 274);
+    }
+    if (this.phase === 'show') {
+      const [txt, col] = { win: ['你贏了！對手喝！', '#ffe14a'], lose: ['你輸了…乾一杯！', '#69f0ae'], draw: ['平手，再一拳！', '#fff'] }[this.res];
+      x.font = `900 44px ${FONT}`; x.lineWidth = 8; x.strokeStyle = 'rgba(0,0,0,.65)'; x.strokeText(txt, MW / 2, 236); x.fillStyle = col; x.fillText(txt, MW / 2, 236);
+    }
+    if (this.phase === 'ready' || (this.msg && this.phase !== 'pick' && this.phase !== 'show')) { x.font = `bold 22px ${FONT}`; x.fillStyle = '#fff'; x.fillText(this.msg, MW / 2, 236); }
+  },
+};
+
+/* ---------- 💚 閃避外資綠棒 ---------- */
+const dodgeState = { on: false, hit: false, proj: [], boss: null };
+const barGeo = new THREE.BoxGeometry(0.32, 0.32, 1.7), barMat = new THREE.MeshLambertMaterial({ color: 0x22c55e, emissive: 0x0b5a26 });
+const callGeo = new THREE.BoxGeometry(0.9, 0.04, 0.65), callMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x553333 });
+const ringGeo = new THREE.RingGeometry(0.95, 1.25, 28);
+function spawnBoss() {
+  const ch = makeChar({ name: '外資大戶', shirt: SHIRTS[5], style: 'suit', hat: 'shades', prop: 'none', title: '' });
+  ch.root.scale.setScalar(2.6); ch.root.position.set(BOSS_POS.x, 0, BOSS_POS.z); ch.root.visible = false;
+  dodgeState.boss = ch;
+}
+function onDodge(d) {
+  if (!d) return;
+  const B = dodgeState.boss;
+  if (d.on === true) {
+    dodgeState.on = true; dodgeState.hit = false; B.root.visible = true; B.root.rotation.y = 0;
+    say(B, pick(['外資倒貨啦！通通給我接！', '散戶接好！綠棒來了！', '融資追繳令發下去！']), 4);
+    if (inPark(pos) || dist2(pos, PARK.x, PARK.z) < 30) toast('⚠ 外資大戶出現在睡公園區！看紅圈閃開綠棒，撐到最後就是少年股神');
+    sfx.buzz();
+  }
+  if (d.throw && dodgeState.on) dodgeThrow(d.throw);
+  if (d.on === false) {
+    dodgeState.on = false; B.root.visible = false; dodgeState.proj.forEach(p => { scene.remove(p.o, p.ring); p.ring.material.dispose(); }); dodgeState.proj = [];
+    let mine = false;
+    (d.winners ?? []).forEach(w => { const ch = chOf(w.id); if (ch) startGod(ch); if (ch === me) mine = true; });
+    if (mine) { toast('🏆 你在外資倒貨中全身而退，封為少年股神！（頭上發光，小心被圍毆）'); sfx.cheer(); }
+  }
+}
+function dodgeThrow({ tx, tz, dur = 1.4, kind = 'bar' }) {
+  const B = dodgeState.boss; B.root.rotation.y = Math.atan2(tx - BOSS_POS.x, tz - BOSS_POS.z); B.punchT = 0.4;
+  const o = new THREE.Mesh(kind === 'bar' ? barGeo : callGeo, kind === 'bar' ? barMat : callMat); scene.add(o);
+  const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xff3030, transparent: true, opacity: 0.7, depthWrite: false, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(tx, 0.06, tz); scene.add(ring);
+  dodgeState.proj.push({ o, ring, fx: BOSS_POS.x, fz: BOSS_POS.z + 1, tx, tz, t: 0, dur, kind });
+  if (dist2(pos, BOSS_POS.x, BOSS_POS.z) < 30) sfx.swing();
+}
+function dodgeTick(dt) {
+  for (let i = dodgeState.proj.length - 1; i >= 0; i--) {
+    const p = dodgeState.proj[i]; p.t += dt; const k = Math.min(1, p.t / p.dur);
+    p.o.position.set(p.fx + (p.tx - p.fx) * k, 6.5 * (1 - k) + 0.3 * k + Math.sin(Math.PI * k) * 5, p.fz + (p.tz - p.fz) * k);
+    p.o.rotation.x += dt * 9; p.o.rotation.y += dt * 4;
+    p.ring.scale.setScalar(1.15 - k * 0.4); p.ring.material.opacity = 0.35 + 0.4 * Math.abs(Math.sin(p.t * 9));
+    if (k < 1) continue;
+    burst(p.tx, 0.4, p.tz, { colors: p.kind === 'bar' ? [0x22c55e, 0x16a34a, 0x86efac] : [0xffffff, 0xff8a80], n: 12, speed: 4, life: 0.6 });
+    if (dist2(pos, p.tx, p.tz) < 16) sfx.thud();
+    if (dodgeState.on && !dodgeState.hit && mode === 'walk' && !(me.leekT > 0) && dist2(pos, p.tx, p.tz) < 1.35) {
+      dodgeState.hit = true; becomeLeek(me);
+      damageText(pos.x, 2.8, pos.z, p.kind === 'bar' ? '倒貨綠棒！' : '融資追繳！', '#22c55e');
+      if (!NET.send('dodge', { hit: true })) { if (LOCAL.evt) LOCAL.evt.hit = true; }
+    }
+    scene.remove(p.o, p.ring); p.ring.material.dispose(); dodgeState.proj.splice(i, 1);
+  }
+}
+
+/* ---------- 📦 搶豪宅紙箱 ---------- */
+const boxState = { on: false, list: [], racers: [] };
+let leaveCd = 0;
+function boxModel(brand) {
+  const g = new THREE.Group();
+  const [a, b] = brand.split(' ');
+  const tex = canvasTex(256, 180, (c, w, h) => {
+    c.fillStyle = '#c8a165'; c.fillRect(0, 0, w, h); c.strokeStyle = '#8d6a3a'; c.lineWidth = 8; c.strokeRect(4, 4, w - 8, h - 8);
+    c.fillStyle = '#b71c1c'; c.font = `900 46px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(a, w / 2, 66);
+    c.fillStyle = '#3b2a12'; c.font = `bold 32px ${FONT}`; c.fillText(b ?? '', w / 2, 124); c.font = `bold 18px ${FONT}`; c.fillText('↑ THIS SIDE UP ↑', w / 2, 160);
+  });
+  const ms = lam(0xffffff, { map: tex }), mt = lam(0xc8a165);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.0, 1.15), [ms, ms, mt, mt, ms, ms]); body.position.y = 0.5; body.castShadow = true; g.add(body);
+  [-1, 1].forEach(s => { const f = box(1.4, 0.03, 0.5, 0xb88f55, 0, 1.0, s * 0.8, g); f.rotation.x = s * 0.9; });
+  const eyes = new THREE.Group(); eyes.position.set(0, 0.92, 0.5); eyes.visible = false; g.add(eyes);
+  [-0.17, 0.17].forEach(x => { const w = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), lam(0xffffff)); w.position.x = x; eyes.add(w); const p = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), mat(0x111111)); p.position.set(x, 0, 0.09); eyes.add(p); });
+  const chute = new THREE.Group(); chute.position.y = 3.2; g.add(chute);
+  const cm = canvasTex(128, 32, (c, w, h) => { for (let i = 0; i < 8; i++) { c.fillStyle = i % 2 ? '#fff' : '#e53935'; c.fillRect(i * 16, 0, 16, h); } });
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(1.5, 0.9, 16, 1, true), lam(0xffffff, { map: cm, side: THREE.DoubleSide })); cone.position.y = 0.6; chute.add(cone);
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => { const l = box(0.02, 2.3, 0.02, 0xdddddd, sx * 0.6, -0.9, sz * 0.45, chute); l.rotation.set(-sz * 0.22, 0, sx * 0.28); });
+  g.userData = { eyes, chute };
+  return g;
+}
+function onBoxes(d) {
+  if (!d) return;
+  if (d.on === true) {
+    clearBoxes(); boxState.on = true;
+    d.list.forEach((b, j) => { const g = boxModel(b.brand); g.position.set(b.x, d.landed ? 0 : 18, b.z); g.userData.chute.visible = !d.landed; scene.add(g); boxState.list.push({ x: b.x, z: b.z, brand: b.brand, j, g, fall: d.landed ? 0 : 2.4, owner: null, name: null }); });
+    (d.npcs ?? []).forEach(n => { const ch = makeChar(lookOf(n.name)); ch.root.position.set(n.x, 0, n.z); boxState.racers.push({ ch, name: n.name, from: new THREE.Vector3(n.x, 0, n.z), to: new THREE.Vector3(n.x, 0, n.z), t0: 0, dur: 0 }); });
+    d.list.forEach((b, j) => { if (b.name) applyClaim(j, b.id, b.name, b.npc); });
+    if (!d.landed) { toast(`📦 睡公園區空投 ${d.list.length} 個頂級豪宅紙箱！箱子比人少，E 鑽進去、Space 把人撞飛`); sfx.cheer(); }
+  }
+  if (d.npcMove) { const r = boxState.racers[d.npcMove.i]; if (r) { r.from.copy(r.ch.root.position); r.to.set(d.npcMove.x, 0, d.npcMove.z); r.t0 = performance.now(); r.dur = d.npcMove.t * 1000; } }
+  if (d.claim != null) applyClaim(d.claim, d.id, d.name, d.npc);
+  if (d.free != null) applyFree(d.free, d.pushed);
+  if (d.on === false) clearBoxes();
+}
+function boxOwnerCh(b) { return b.npc != null ? boxState.racers[b.npc]?.ch : chOf(b.owner); }
+function applyClaim(j, id, name, npc) {
+  const b = boxState.list[j]; if (!b) return;
+  b.owner = id ?? 'npc:' + npc; b.name = name; b.npc = npc ?? null;
+  b.g.userData.eyes.visible = true; dispose(b.label);
+  b.label = textSprite(`今晚睡豪宅：${name}`, { fg: '#ffe14a', bg: 'rgba(90,45,0,.85)', size: 40, scale: 0.012 }); b.label.position.y = 2.0; b.g.add(b.label);
+  const ch = boxOwnerCh(b);
+  if (ch) { ch.inBox = true; ch.pose.visible = false; if (ch.label) ch.label.visible = false; ch.root.position.set(b.x, 0, b.z); }
+  if (ch === me) { mode = 'box'; pos.set(b.x, 0, b.z); keys.clear(); joy.x = joy.y = 0; toast('🏠 鑽進豪宅紙箱，今晚睡豪宅！（移動鍵出來）'); sfx.cash(); }
+  else if (ch) say(ch, '今晚睡豪宅！', 2);
+}
+function applyFree(j, pushed) {
+  const b = boxState.list[j]; if (!b?.owner) return;
+  const ch = boxOwnerCh(b);
+  if (ch) {
+    ch.inBox = false; ch.pose.visible = !(ch.leekT > 0); if (ch.label) ch.label.visible = true;
+    if (b.npc != null) { ch.root.position.set(b.x + rnd(-1.6, 1.6), 0, b.z + 1.6); say(ch, pick(['我的豪宅！', '誰撞我！', '紙箱還我！']), 2); }
+  }
+  if (ch === me && mode === 'box') { mode = 'walk'; pos.z += 1.3; }
+  if (pushed) { damageText(b.x, 2.6, b.z, '撞飛！', '#ff8c00'); if (dist2(pos, b.x, b.z) < 14) sfx.hit(); }
+  b.owner = b.name = null; b.npc = null; b.g.userData.eyes.visible = false; dispose(b.label); b.label = null;
+}
+function clearBoxes() {
+  boxState.list.forEach(b => { if (b.owner) applyFree(b.j); scene.remove(b.g); b.g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); [].concat(o.material).forEach(m => { m.map?.dispose(); m.dispose(); }); } }); });
+  boxState.racers.forEach(r => dropChar(r.ch));
+  boxState.list = []; boxState.racers = []; boxState.on = false;
+  if (mode === 'box') mode = 'walk';
+}
+function boxTick(dt) {
+  const now = performance.now();
+  for (const b of boxState.list) {
+    if (b.fall > 0) {
+      b.fall -= dt; b.g.position.y = Math.max(0, 18 * (b.fall / 2.4)); b.g.rotation.z = Math.sin(now * 0.004 + b.j) * 0.12;
+      if (b.fall <= 0) { b.g.position.y = 0; b.g.rotation.z = 0; b.g.userData.chute.visible = false; burst(b.x, 0.3, b.z, { colors: [0xc8a165, 0xeeeeee], n: 10, speed: 3, life: 0.6 }); }
+    }
+    if (b.owner) b.g.userData.eyes.scale.y = (now / 1000 + b.j) % 3 < 0.12 ? 0.15 : 1;      // 偶爾眨眼
+  }
+  for (const r of boxState.racers) {
+    if (r.ch.inBox) continue;
+    const k = r.dur ? (now - r.t0) / r.dur : 1;
+    if (k < 1) { r.ch.root.position.lerpVectors(r.from, r.to, k); r.ch.root.rotation.y = Math.atan2(r.to.x - r.from.x, r.to.z - r.from.z); animChar(r.ch, dt, true); }
+    else animChar(r.ch, dt, false);
+  }
+}
+function claimBox(j) {
+  if (mode !== 'walk') return;
+  if (NET.send('box', { j })) return;
+  const b = boxState.list[j], e = LOCAL.evt;
+  if (!e || e.kind !== 'box' || !b || b.owner || b.fall > 0) return;
+  onBoxes({ claim: j, id: 'me', name: st.avatar.name });
+}
+function leaveBox() {
+  if (mode !== 'box' || performance.now() < leaveCd) return; leaveCd = performance.now() + 600;
+  if (NET.send('box', { act: 'leave' })) return;
+  const j = boxState.list.findIndex(b => b.owner === 'me'); if (j >= 0) localFree(j);
+}
+
+/* ---------- 單機主持人：沒連線時自己辦閃綠棒、搶紙箱（邏輯同伺服器） ---------- */
+const LOCAL = { evt: null, cdUntil: 0, next: performance.now() + 240000, flip: false };
+function summon(kind) {
+  if (NET.send('summon', { kind }, r => { if (!r?.ok) toast(r?.reason === 'busy' ? '公園活動進行中，先參加這一場' : `剛辦完，${r?.wait ?? 60} 秒後再來`); })) return;
+  localStart(kind, true);
+}
+function localStart(kind, byMe) {
+  if (LOCAL.evt) { if (byMe) toast('公園活動進行中，先參加這一場'); return; }
+  const left = Math.ceil((LOCAL.cdUntil - performance.now()) / 1000);
+  if (byMe && left > 0) { toast(`剛辦完，${left} 秒後再來`); return; }
+  const e = LOCAL.evt = { kind, t0: performance.now(), hit: false, joined: false };
+  if (kind === 'dodge') {
+    e.dur = 35; e.nextThrow = 2;
+    onDodge({ on: true, dur: e.dur }); sys(`[外資出沒] ${byMe ? st.avatar.name + ' 挑釁外資，' : ''}外資大戶在睡公園區瘋狂倒貨！`);
+  } else {
+    const n = 2, list = [];
+    for (let i = 0; i < n; i++) { let x, z, k = 0; do { x = PARK.x + rnd(-12, 12); z = PARK.z + rnd(-12, 12); } while (k++ < 20 && list.some(b => Math.hypot(b.x - x, b.z - z) < 5)); list.push({ x, z, brand: BOX_BRANDS[Math.floor(Math.random() * BOX_BRANDS.length)] }); }
+    e.npcs = BOTS.slice(2, 4).map((b, i) => ({ name: b.name, x: PARK.x + (i ? 1 : -1) * 16, z: PARK.z + rnd(-5, 5), box: -1 }));
+    onBoxes({ on: true, dur: 60, list, npcs: e.npcs });
+    sys(`[空投] 頂級豪宅紙箱空投到睡公園區！只有 ${n} 箱，先搶先贏`);
+    e.npcs.forEach((_, i) => setTimeout(() => localNpcGo(e, i), 2600 + Math.random() * 1500));
+    e.timer = setTimeout(() => localEnd(e), 60000);
+  }
+}
+function localNpcGo(e, i) {
+  if (LOCAL.evt !== e) return; const npc = e.npcs[i]; if (npc.box >= 0) return;
+  const free = boxState.list.filter(b => !b.owner); if (!free.length) { setTimeout(() => localNpcGo(e, i), 3000); return; }
+  const b = free.sort((a, c) => Math.hypot(a.x - npc.x, a.z - npc.z) - Math.hypot(c.x - npc.x, c.z - npc.z))[0];
+  const t = Math.hypot(b.x - npc.x, b.z - npc.z) / 3.6 + 0.6;
+  onBoxes({ npcMove: { i, x: b.x, z: b.z, t } });
+  setTimeout(() => {
+    if (LOCAL.evt !== e) return; npc.x = b.x; npc.z = b.z;
+    if (!b.owner) { npc.box = b.j; onBoxes({ claim: b.j, name: npc.name, npc: i }); } else setTimeout(() => localNpcGo(e, i), 800);
+  }, t * 1000);
+}
+function localFree(j, pushed) {
+  const e = LOCAL.evt, b = boxState.list[j]; if (!b?.owner) return;
+  if (e && b.npc != null) { const i = b.npc; e.npcs[i].box = -1; e.npcs[i].x = b.x; e.npcs[i].z = b.z + 1.6; setTimeout(() => localNpcGo(e, i), 2500); }
+  onBoxes({ free: j, pushed });
+}
+/** 單機：在公園出拳把 NPC 撞出紙箱 */
+function localShove() {
+  if (!LOCAL.evt || LOCAL.evt.kind !== 'box' || !inPark(pos)) return;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  boxState.list.forEach(b => { if (b.npc == null) return; const dx = b.x - pos.x, dz = b.z - pos.z, d = Math.hypot(dx, dz); if (d < 2.4 && (dx * fx + dz * fz) / (d || 1) > 0.2) localFree(b.j, true); });
+}
+function localEnd(e) {
+  if (LOCAL.evt !== e) return;
+  if (e.kind === 'dodge') {
+    const won = e.joined && !e.hit && inPark(pos);
+    onDodge({ on: false, winners: won ? [{ id: 'me', name: st.avatar.name }] : [] });
+    sys(won ? `[少年股神] ${st.avatar.name} 在外資倒貨中全身而退，封為少年股神！` : '[外資出沒] 外資倒完貨收工，全公園都被套成韭菜…');
+  } else {
+    const w = boxState.list.filter(b => b.owner).map(b => b.name);
+    onBoxes({ on: false }); sys(w.length ? `[今晚睡豪宅] ${w.join('、')}` : '[空投] 紙箱被風吹走了，今晚大家睡長椅');
+  }
+  LOCAL.evt = null; LOCAL.cdUntil = performance.now() + 60000; LOCAL.next = performance.now() + 240000;
+}
+function localTick(dt) {
+  if (NET.joined || !st.entered) return;
+  const e = LOCAL.evt;
+  if (!e) { if (performance.now() > LOCAL.next && !mini) { LOCAL.flip = !LOCAL.flip; localStart(LOCAL.flip ? 'dodge' : 'box'); } return; }
+  if (e.kind !== 'dodge') return;
+  if (inPark(pos)) e.joined = true;
+  if ((e.nextThrow -= dt) <= 0) {
+    e.nextThrow = rnd(0.7, 1.1);
+    const aim = inPark(pos) && mode === 'walk' && Math.random() < 0.8;
+    dodgeThrow({ tx: aim ? pos.x + rnd(-1.2, 1.2) : PARK.x + rnd(-13, 13), tz: aim ? pos.z + rnd(-1.2, 1.2) : PARK.z + rnd(-13, 13), dur: 1.4, kind: Math.random() < 0.75 ? 'bar' : 'call' });
+  }
+  if (performance.now() - e.t0 > e.dur * 1000) localEnd(e);
+}
+const BOX_BRANDS = ['台積電 頂級豪宅', '法拉利 限量款', '0050 存股宅', '長榮 貨櫃屋', '鴻海 帝寶', '聯發科 景觀宅'];
+
+/** 每幀：公園活動 2 */
+function park2Tick(dt) {
+  dodgeTick(dt); boxTick(dt); localTick(dt);
+  if (drunkUncle) {
+    animChar(drunkUncle.ch, dt, false);
+    if ((drunkUncle.talk -= dt) <= 0) { drunkUncle.talk = rnd(10, 18); if (dist2(pos, FIST.x, FIST.z) < 12) say(drunkUncle.ch, pick(['來划拳啦！輸的喝！', '剪刀石頭布～少年仔來', '今天跌停，喝啦！']), 3); }
+  }
+}
+function spawnPark2() {
+  spawnBoss();
+  const ch = makeChar({ name: '酒鬼阿伯', shirt: 0x6d4c41, style: 'vest', hat: 'none', prop: 'none', title: '' });
+  ch.root.position.set(FIST.x, 0, FIST.z + 1.55); ch.root.rotation.y = Math.PI;
+  drunkUncle = { ch, talk: 4 };
+}
 
 /* ===================================================================
  * 9. 煙霧粒子（跌停冒煙）
@@ -2238,6 +2730,14 @@ const dist2 = (p, x, z) => Math.hypot(p.x - x, p.z - z);
 function findAction() {
   if (mode === 'sleep') return { t: 'E 或移動鍵 起身', f: wake };
   if (mode === 'zap') return { t: '被雷劈成爆炸頭…躺平 5 秒' };
+  if (mode === 'box') return { t: '躲在豪宅紙箱裡，今晚睡豪宅（E 或移動鍵 出來）', f: leaveBox };
+  if (mode === 'leek') return { t: '被綠棒砸成韭菜，蹦跳中…' };
+  if (boxState.on) for (const b of boxState.list) if (b.fall <= 0 && dist2(pos, b.x, b.z) < 2.4)
+    return b.owner ? { t: `${b.name} 佔走了！Space 把人撞飛搶過來` } : { t: 'E 鑽進豪宅紙箱', f: () => claimBox(b.j) };
+  if (dist2(pos, clawSpot.x, clawSpot.z) < 2.4) return { t: 'E 玩套牢保夾機（一次 10 元）', f: () => openMini(clawGame) };
+  if (dist2(pos, FIST.x, FIST.z) < 2.8) return { t: 'E 坐下來划酒拳', f: () => openMini(fistGame) };
+  if (dist2(pos, DODGE_SIGN.x, DODGE_SIGN.z) < 2.4) return dodgeState.on ? { t: '外資正在倒貨！進睡公園區閃綠棒' } : { t: 'E 挑釁外資（叫外資大戶出來倒貨）', f: () => summon('dodge') };
+  if (dist2(pos, BOX_SIGN.x, BOX_SIGN.z) < 2.4) return boxState.on ? { t: '紙箱空投中！快去搶' } : { t: 'E 搖旗呼叫豪宅紙箱空投', f: () => summon('box') };
   if (dist2(pos, sausageSpot.x, sausageSpot.z) < 3.2) return { t: 'E 跟香腸伯比「十八啦」', f: () => openMini(sausageGame) };
   if (dist2(pos, templeSpot.x, templeSpot.z) < 3.2) return { t: 'E 韭菜公廟擲筊問明牌', f: () => openMini(templeGame) };
   if (riding) return { t: 'C 下車（開車中不能睡覺、揍人）' };
@@ -2296,7 +2796,7 @@ function punch() {
   if (mode !== 'walk' || punchCd > 0 || riding || me.drinkT > 0) return;
   const w = startAttack(me, held); punchCd = w?.cd ?? 0.4; sfx.swing();
   const drunk = me.drunkT > 0;
-  NET.send('punch', { drunk });      // 伺服器廣播動作並判定有沒有打到其他玩家
+  if (!NET.send('punch', { drunk })) localShove();      // 伺服器廣播動作並判定有沒有打到其他玩家（單機：撞 NPC 出紙箱）
   const p = pos.clone(), y = yaw;
   setTimeout(() => punchSandbags(p, y, w, drunk), (w?.hitAt ?? 0) * 1000);
 }
@@ -2339,7 +2839,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyN') { drinkNow(); return; }
   if (/^Digit[1-5]$/.test(e.code)) { takeWeapon(WEAPONS[+e.code.slice(5) - 1].id); return; }
   if (e.code === 'KeyF') { sausageGame.flip(true); return; }
-  if (MOVE_KEYS.includes(e.code)) { if (mode === 'sleep') wake(); e.preventDefault(); }
+  if (MOVE_KEYS.includes(e.code)) { if (mode === 'sleep') wake(); if (mode === 'box') leaveBox(); e.preventDefault(); }
   keys.add(e.code);
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -2367,7 +2867,7 @@ canvas.addEventListener('pointerup', () => drag = null);
 canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = clamp(cam.dist + e.deltaY * 0.01, 5, 30); }, { passive: false });
 { // 觸控搖桿
   const j = $('joy'), k = $('knob'); let id = null;
-  const mv = e => { const r = j.getBoundingClientRect(); let x = e.clientX - r.left - 60, y = e.clientY - r.top - 60; const l = Math.hypot(x, y); if (l > 45) { x *= 45 / l; y *= 45 / l; } joy.x = x / 45; joy.y = y / 45; k.style.transform = `translate(${x}px,${y}px)`; if (mode === 'sleep') wake(); };
+  const mv = e => { const r = j.getBoundingClientRect(); let x = e.clientX - r.left - 60, y = e.clientY - r.top - 60; const l = Math.hypot(x, y); if (l > 45) { x *= 45 / l; y *= 45 / l; } joy.x = x / 45; joy.y = y / 45; k.style.transform = `translate(${x}px,${y}px)`; if (mode === 'sleep') wake(); if (mode === 'box') leaveBox(); };
   j.addEventListener('pointerdown', e => { id = e.pointerId; j.setPointerCapture(id); mv(e); });
   j.addEventListener('pointermove', e => e.pointerId === id && mv(e));
   const end = () => { id = null; joy.x = joy.y = 0; k.style.transform = ''; };
@@ -2438,6 +2938,7 @@ function loop() {
   if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
   mx += joy.x; mz -= joy.y;
+  if (me.dizzyT > 0) { mx = -mx; mz = -mz; }                    // 划酒拳輸了：方向相反
   const moving = mode === 'walk' && !mini && Math.hypot(mx, mz) > 0.1;
   if (moving) {
     const sp = 7 * (riding ? 2 : 1) * Math.min(1, Math.hypot(mx, mz));
@@ -2491,7 +2992,7 @@ function loop() {
   for (const s of STOCKS_DATA) s.anim?.(dt, now);
   // --- 跌停大樓冒煙 ---
   for (const s of STOCKS_DATA) if (s.pct <= -9.5 || (mood === 'bear' && s.pct <= -5)) { s.smokeT -= dt; if (s.smokeT <= 0) { s.smokeT = 0.45; smoke(s.x, s.top + 0.5, s.z, mood === 'bear' ? 0x222222 : 0x8a8a8a); } }
-  moodTick(dt, now); kusoTick(dt);
+  moodTick(dt, now); kusoTick(dt); park2Tick(dt);
   for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; f.t += dt; f.up(dt); if (f.t >= f.life) { scene.remove(f.o); f.o.material.dispose(); fx.splice(i, 1); } }
 
   // --- 第三人稱鏡頭（斜後方跟隨） ---
@@ -2506,6 +3007,7 @@ function loop() {
   if (me.drunkT > 0) { const k = Math.min(1, me.drunkT / 2); camPos.x += Math.sin(now * 1.1) * 0.9 * k; camPos.z += Math.cos(now * 0.8) * 0.5 * k; }
   camera.position.lerp(camPos, Math.min(1, dt * 8)); camera.lookAt(camTarget);
   if (me.drunkT > 0) camera.rotation.z += Math.sin(now * 1.4) * 0.06 * Math.min(1, me.drunkT / 2);   // 微醺鏡頭左右搖
+  if (me.dizzyT > 0) { const k = Math.min(1, me.dizzyT / 2); cam.yaw += dt * 0.8 * k; camera.rotation.z += Math.sin(now * 2.1) * 0.28 * k; }   // 天旋地轉
   }
   pondTex.offset.x = now * 0.02; pondTex.offset.y = Math.sin(now * 0.4) * 0.05;
   if (mini) { mini.tick(dt); if (mini) mini.t += dt; }
@@ -2552,6 +3054,7 @@ function netConnect() {
   sock.on('connect', () => { NET.online = true; tryJoin(); });
   sock.on('disconnect', () => {
     NET.online = NET.joined = false; clearRemotes();
+    if (dodgeState.on) onDodge({ on: false, winners: [] }); if (boxState.on) clearBoxes();
     sys('與伺服器斷線，重新連線中…');
   });
   sock.on('player', addRemote);
@@ -2573,9 +3076,12 @@ function netConnect() {
     if (d.kind === 'zap') startZap(r.ch);
     if (d.kind === 'laugh') say(r.ch, '被神明笑了…', 3);
     if (d.kind === 'flip') bossHit();
+    if (d.kind === 'leek') becomeLeek(r.ch);
+    if (d.kind === 'fistlose') { startDrink(r.ch); say(r.ch, '划輸了…乾！', 3); }
   });
   sock.on('weapon', d => { const r = remotes.get(d?.id); if (r) { r.weapon = WEAPON[d.w] ? d.w : null; setWeapon(r.ch, r.weapon); } });
   sock.on('hit', onHit);
+  sock.on('dodge', onDodge); sock.on('boxes', onBoxes); sock.on('fist', d => fistGame.onNet(d));
   sock.on('stocks', applyMarket);
 }
 /** 進城後且已連線才加入；斷線重連時會再跑一次 */
@@ -2588,6 +3094,9 @@ function tryJoin() {
     if (mode === 'sleep') wake();
     clearRemotes(); res.players.forEach(addRemote);
     onBenches(res.benches);
+    if (LOCAL.evt) { clearTimeout(LOCAL.evt.timer); LOCAL.evt = null; if (dodgeState.on) onDodge({ on: false, winners: [] }); if (boxState.on) clearBoxes(); }
+    if (res.evt?.kind === 'dodge') onDodge({ on: true });
+    if (res.evt?.kind === 'box') onBoxes({ on: true, landed: true, list: res.evt.list, npcs: res.evt.npcs });
     log.innerHTML = ''; res.history.forEach(m => onChat(m, true));
     if (res.history.length) addLine('<span class="text-[#9fa8ff]">──── 以上是先前的對話 ────</span>');
     applyMarket(res.stocks);
@@ -2647,7 +3156,7 @@ function onBenches(names) {
 function onHit(h) {
   if (!h) return;
   if (h.to === NET.id) {
-    const k = WEAPON[h.w] ? 2.6 : 1.6;
+    const k = h.shove ? 3.4 : WEAPON[h.w] ? 2.6 : 1.6;
     if (mode === 'walk') { pos.x += h.dx * k; pos.z += h.dz * k; pushOut(pos); say(me, pick(['痛！', '主力你很故意', '我只是路過的韭菜', '這椅子哪來的！']), 2); }
     damageText(pos.x, pos.y + 2.6, pos.z, h.dmg ?? '-999'); sfx.hit();
   } else {
@@ -2679,7 +3188,7 @@ function start(data) {
   me = makeChar({ ...st.avatar, me: true });
   me.root.position.copy(pos); me.root.rotation.y = yaw;
   applyAvatar();
-  spawnBots(); spawnSausageBoss();
+  spawnBots(); spawnSausageBoss(); spawnPark2();
   window.claude?.hot?.snapshot(() => ({ avatar: st.avatar, papers: st.papers, entered: st.entered }));
   if (data?.entered) { st.entered = true; $('mk').style.display = 'none'; $('side').classList.remove('hidden'); }
   $('go').disabled = false; $('go').textContent = '進入台股世界';
