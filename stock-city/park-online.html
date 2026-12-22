@@ -516,6 +516,64 @@ function canvasTex(w, h, draw) {
   draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.userData.canvas = c; return t;
 }
+/* ---------- 名牌、氣泡、招牌的排版：字級固定在好讀的範圍、不互相重疊、被牆擋住就收起來 ---------- */
+const tags = new Set(), camBlocks = [], leaves = [], _tv = new THREE.Vector3(), _tw = new THREE.Vector3(), _camRay = new THREE.Raycaster();
+/** em：貼圖裡的字高、k：貼圖 1px＝幾公尺、kind：me／real／npc／bubble／sign */
+function tagged(s, em, k, kind, more) { s.userData.tag = { em, k, kind, off: 0, a: 0, age: 0, seen: true, chk: Math.random() * 0.25, lost: 0, ...more }; tags.add(s); return s; }
+const TAG_RULE = { me: [10, 14, 99, 0], bubble: [12, 16, 34, 1], real: [10, 15, 62, 2], npc: [9.5, 13, 30, 3], sign: [10, 19, 60, 4] };   // 最小字級、最大字級、幾公尺外淡出、優先順序
+/** 開場時收集會擋住鏡頭的牆、屋頂、棚子（樹葉另外處理：改成半透明） */
+function gatherCamBlocks() {
+  const skip = new Set([ambulance, ...SANDBAGS.map(s => s.root)]), bb = new THREE.Box3(), size = new THREE.Vector3();
+  (function walk(o) {
+    if (skip.has(o) || !o.visible || o.userData.noPaint || o.userData.leaf) return;
+    if (o.isMesh && !(o.material.transparent && o.material.opacity < 0.5)) { bb.setFromObject(o); if (bb.max.y > 1.5 && bb.getSize(size).toArray().sort((a, b) => a - b)[1] > 1.2) camBlocks.push(o); }
+    o.children.forEach(walk);
+  })(scene);
+}
+const _off = [[0, 0], [0.45, 0], [-0.45, 0], [0, 0.4], [0, -0.35]], _offHi = [..._off, [0, -1.2], [0.4, -1.2], [-0.4, -1.2]], _cd = new THREE.Vector3(), _cs = new THREE.Vector3(), _co = new THREE.Vector3();
+/** 從玩家往鏡頭方向看，最遠能退到哪裡（多條線，避免牆角切進畫面；俯看時連腳邊也要看得到） */
+function camReach(from, yw, pt, want) {
+  _cd.set(Math.sin(yw) * Math.cos(pt), Math.sin(pt), Math.cos(yw) * Math.cos(pt)); _cs.set(Math.cos(yw), 0, -Math.sin(yw)); let best = want;
+  for (const [a, b] of pt > 0.69 ? _offHi : _off) { _co.copy(from).addScaledVector(_cs, a); _co.y += b; _camRay.set(_co, _cd); _camRay.near = 0; _camRay.far = best + 0.4; const h = _camRay.intersectObjects(camBlocks, false)[0]; if (h) best = Math.min(best, Math.max(1.5, h.distance - 0.4)); }
+  return best;
+}
+const camFit = { d: 11, lift: 0 };
+/** 鏡頭避牆：太近就改從上方俯看；拉近要快、退回要慢 */
+function camStep(dt, from) {
+  const d0 = camReach(from, cam.yaw, cam.pitch, cam.dist); let lift = 0, best = d0; const near = Math.min(4.5, cam.dist * 0.6);
+  if (d0 < near) for (const p of [0.7, 0.95, 1.2, 1.42]) if (p > cam.pitch) { const d1 = camReach(from, cam.yaw, p, cam.dist); if (d1 > best * 1.25) { best = d1; lift = p - cam.pitch; if (d1 > near) break; } }
+  camFit.lift += (lift - camFit.lift) * Math.min(1, dt * (lift ? 7 : 2.5)); const pt = cam.pitch + camFit.lift, d = camFit.lift > 0.01 ? camReach(from, cam.yaw, pt, cam.dist) : d0;
+  camFit.d = d < camFit.d ? d : camFit.d + (d - camFit.d) * Math.min(1, dt * 3.5); camFit.hit = d < cam.dist - 0.05; return pt;
+}
+/** 擋在鏡頭與玩家之間的樹葉變半透明 */
+function leafTick(dt, on) {
+  const A = camera.position, B = camTarget, L = _tv.subVectors(B, A).lengthSq();
+  for (const l of leaves) { const p = l.m.position, k = clamp(_tw.subVectors(p, A).dot(_tv) / L, 0, 1), d = Math.hypot(A.x + _tv.x * k - p.x, A.y + _tv.y * k - p.y, A.z + _tv.z * k - p.z), m = l.m.material; m.opacity += ((on && d < l.r + 0.35 ? 0.22 : 1) - m.opacity) * Math.min(1, dt * 9); m.depthWrite = m.opacity > 0.9; }
+}
+const tagList = [], tagBox = [];
+function tagTick(dt) {
+  const show = st.entered && !st.dressing, H = innerHeight, W = innerWidth, F = H / 2 / Math.tan(camera.fov * Math.PI / 360), small = W < 768 || H < 480 ? 0.88 : 1;
+  camera.updateMatrixWorld(); tagList.length = tagBox.length = 0;
+  for (const s of tags) {
+    const t = s.userData.tag; let o = s, on = true; while (o.parent) { if (!o.visible) on = false; o = o.parent; }
+    if (o !== scene) { if ((t.lost += dt) > 4) tags.delete(s); continue; } t.lost = 0; t.age += dt; if (!on) continue;
+    s.getWorldPosition(_tw); _tv.copy(_tw).applyMatrix4(camera.matrixWorldInverse); const z = -_tv.z; if (!show || z < 0.6) { if (!t.shared) { s.material.opacity = t.a = 0; s.material.visible = false; } continue; }
+    const [lo, hi, far, pr] = TAG_RULE[t.kind], em = clamp(t.em * t.k * F / z, lo, hi) * small, im = s.material.map.image, w = im.width * em / t.em, h = im.height * em / t.em, u = z / F, q = Math.min(1, t.age * 6), pop = t.kind === 'bubble' ? q * (1 + 0.3 * Math.sin(q * Math.PI)) : 1;
+    s.scale.set(w * u * pop, h * u * pop, 1); if (t.shared) continue; t.w = w; t.h = h; t.z = z; t.x = W / 2 + _tv.x / u; t.y = H / 2 - _tv.y / u;
+    if ((t.chk -= dt) <= 0) { t.chk = 0.22; t.seen = true; if (t.kind !== 'me') { const D = _tw.distanceTo(camera.position); _camRay.set(camera.position, _cd.subVectors(_tw, camera.position).normalize()); _camRay.near = 0; _camRay.far = D - 0.9; t.seen = !(D > 1 && _camRay.intersectObjects(camBlocks, false).length); } }
+    t.base = t.kind === 'bubble' ? 0 : 0.5; t.want = t.seen ? clamp((far - z) / (far * 0.2), 0, 1) : 0; t.pr = pr * 1000 + z; if (t.want > 0 || t.a > 0.02) tagList.push(s); else { t.a = 0; s.material.visible = false; }
+  }
+  tagList.sort((a, b) => a.userData.tag.pr - b.userData.tag.pr);
+  for (const s of tagList) {
+    const t = s.userData.tag, cy = t.y - (t.base ? 0 : t.h / 2), l = t.x - t.w / 2 + 2, r = t.x + t.w / 2 - 2, max = t.kind === 'bubble' ? 130 : t.kind === 'sign' ? 0 : 44; let off = 0, a = t.want, hit;
+    if (a > 0) {
+      for (let i = 0; i < 8; i++) { hit = tagBox.find(b => l < b[2] && r > b[0] && cy - off - t.h / 2 + 2 < b[3] && cy - off + t.h / 2 - 2 > b[1]); if (!hit) break; const n = cy + t.h / 2 - hit[1] + 1; if (n > max) break; off = n; }
+      if (hit) { a = t.kind === 'bubble' ? a : t.kind === 'sign' ? a * 0.25 : 0; off = Math.min(off, max); } else tagBox.push([l, cy - off - t.h / 2, r, cy - off + t.h / 2]);
+    }
+    const e = Math.min(1, dt * 10); t.off += (off - t.off) * (t.a < 0.05 ? 1 : e); t.a += (a - t.a) * e; if (t.a < 0.02 && !a) t.a = 0;
+    s.material.opacity = t.a; s.material.visible = t.a > 0; s.center.y = t.base - t.off / t.h;
+  }
+}
 /** 文字看板 Sprite（永遠面向鏡頭） */
 function textSprite(text, { fg = '#fff', bg = 'rgba(0,0,0,.6)', size = 40, scale = 0.012 } = {}) {
   const c = document.createElement('canvas'), x = c.getContext('2d');
@@ -526,25 +584,22 @@ function textSprite(text, { fg = '#fff', bg = 'rgba(0,0,0,.6)', size = 40, scale
   x.fillStyle = fg; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, w / 2, h / 2 + 2);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
-  s.scale.set(w * scale, h * scale, 1); s.renderOrder = 10; return s;
+  s.scale.set(w * scale, h * scale, 1); s.renderOrder = 10; return bg ? tagged(s, size, scale, 'sign') : s;
 }
 /** 對話氣泡 */
 function bubbleSprite(text) {
-  const lines = []; for (let i = 0; i < text.length && lines.length < 3; i += 12) lines.push(text.slice(i, i + 12));
-  const size = 38, c = document.createElement('canvas'), x = c.getContext('2d');
-  x.font = `bold ${size}px ${FONT}`;
-  const w = Math.max(...lines.map(l => x.measureText(l).width)) + 40, h = lines.length * (size + 8) + 44;
-  c.width = w; c.height = h;
-  x.fillStyle = '#fff'; x.strokeStyle = '#111'; x.lineWidth = 4;
-  x.beginPath(); x.roundRect(2, 2, w - 4, h - 22, 16); x.fill(); x.stroke();
-  x.beginPath(); x.moveTo(w / 2 - 12, h - 21); x.lineTo(w / 2, h - 2); x.lineTo(w / 2 + 12, h - 21); x.fill();
-  x.font = `bold ${size}px ${FONT}`; x.fillStyle = '#111'; x.textAlign = 'center'; x.textBaseline = 'top';
-  lines.forEach((l, i) => x.fillText(l, w / 2, 14 + i * (size + 8)));
+  const size = 38, c = document.createElement('canvas'), x = c.getContext('2d'), P = 16, lines = ['']; x.font = `bold ${size}px ${FONT}`;
+  for (const ch of String(text)) { if (x.measureText(lines.at(-1) + ch).width > 440 && !'，。！？、…～」'.includes(ch)) { if (lines.length === 3) { lines[2] = lines[2].slice(0, -1) + '…'; break; } lines.push(''); } lines[lines.length - 1] += ch; }
+  const w = Math.ceil(Math.max(...lines.map(l => x.measureText(l).width))) + 44 + P * 2, bh = lines.length * (size + 9) + 24, h = bh + 26 + P * 2; c.width = w; c.height = h;
+  const path = () => { const L = P, R = w - P, T = P, B = P + bh, m = w / 2, q = 20; x.beginPath(); x.moveTo(L + q, T); x.arcTo(R, T, R, B, q); x.arcTo(R, B, L, B, q); x.lineTo(m + 13, B); x.lineTo(m, B + 20); x.lineTo(m - 13, B); x.arcTo(L, B, L, T, q); x.arcTo(L, T, R, T, q); x.closePath(); };
+  x.shadowColor = 'rgba(0,0,0,.4)'; x.shadowBlur = 12; x.shadowOffsetY = 4; x.fillStyle = '#fffdf6'; path(); x.fill(); x.shadowColor = 'transparent'; x.strokeStyle = '#2a211b'; x.lineWidth = 4; x.lineJoin = 'round'; path(); x.stroke();
+  x.font = `bold ${size}px ${FONT}`; x.fillStyle = '#1d1712'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  lines.forEach((l, i) => x.fillText(l, w / 2, P + 13 + (size + 9) * (i + 0.5)));
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
-  s.scale.set(w * 0.011, h * 0.011, 1); s.renderOrder = 11; s.center.set(0.5, 0); return s;
+  s.scale.set(w * 0.011, h * 0.011, 1); s.renderOrder = 11; s.center.set(0.5, 0); return tagged(s, size, 0.011, 'bubble');
 }
-const dispose = s => { if (!s) return; s.parent?.remove(s); s.material.map?.dispose(); s.material.dispose(); };
+const dispose = s => { if (!s) return; tags.delete(s); s.parent?.remove(s); s.material.map?.dispose(); s.material.dispose(); };
 
 /* ===================================================================
  * 4. 地面、股市大道
@@ -944,8 +999,8 @@ mark(7, 7, PARK.x, PARK.z, c => {                                              /
 }, { k: 110, y: 0.05, worn: 0.05 });
 function tree(x, z, s = 1) {
   box(0.5 * s, 2.2 * s, 0.5 * s, 0x7a5230, x, 1.1 * s, z);
-  const top = new THREE.Mesh(new THREE.IcosahedronGeometry(1.7 * s, 0), new THREE.MeshLambertMaterial({ color: pick([0x3fa64a, 0x56b84a, 0x2f8f3f]), flatShading: true }));
-  top.position.set(x, 3.2 * s, z); top.castShadow = true; scene.add(top);
+  const top = new THREE.Mesh(new THREE.IcosahedronGeometry(1.7 * s, 0), new THREE.MeshLambertMaterial({ color: pick([0x3fa64a, 0x56b84a, 0x2f8f3f]), flatShading: true, transparent: true }));
+  top.position.set(x, 3.2 * s, z); top.castShadow = true; scene.add(top); top.userData.leaf = true; leaves.push({ m: top, r: 1.7 * s });
 }
 [[21, -3], [47, -3], [47, 23], [21, 23], [26, 23], [42, 23], [47, 10], [21, 14]].forEach(([x, z]) => tree(x, z, rnd(0.9, 1.25)));
 function lamp(x, z) {
@@ -3578,7 +3633,7 @@ function paintHit(ch, c, p) {
 
 /* ---------- 染色：換成染過色的複製材質，5 秒後換回原本的（不動到原材質） ---------- */
 const TAG_MAT = Object.fromEntries(['r', 'g'].map(c => { const s = textSprite(PAINT[c].word, { fg: '#fff', bg: c === 'r' ? 'rgba(168,16,60,.92)' : 'rgba(12,110,50,.92)', size: 46, scale: 0.014 }); return [c, s]; }));
-function paintTag(parent, old, c, y) { old?.parent?.remove(old); const s = new THREE.Sprite(TAG_MAT[c].material); s.scale.copy(TAG_MAT[c].scale); s.renderOrder = 12; s.position.y = y; parent.add(s); return s; }
+function paintTag(parent, old, c, y) { old?.parent?.remove(old); const s = new THREE.Sprite(TAG_MAT[c].material); s.scale.copy(TAG_MAT[c].scale); s.renderOrder = 12; s.position.y = y; parent.add(s); return tagged(s, 46, 0.014, 'sign', { shared: true }); }
 function dyeOn(ch, c) {
   const made = new Map(); ch.dyed = { c, list: [], made };
   (function walk(o) {
@@ -4589,7 +4644,7 @@ function setOutfit(ch, color, style, print) {
 function setHat(ch, style) {
   clearGroup(ch.hat); ch.rain = ch.cloud = null;
   ch.topY = Math.max(ch.bodyTop ?? 2.75, ({ leek: 3.0, king: 2.85, cloud: 3.3 }[style] ?? 2.75) + (ch.bodyTop > 2.9 ? 0.15 : 0));
-  if (ch.label) ch.label.position.y = ch.topY;
+  if (ch.label) ch.label.position.y = ch.topY + 0.1;
   if (style === 'box') {
     const bm = mat(0xb98a52);
     box(0.68, 0.66, 0.64, bm, 0, 1.92, 0, ch.hat);
@@ -4672,32 +4727,28 @@ function setProp(ch, kind) {
     const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.32), new THREE.MeshBasicMaterial({ map: t })); sc.position.z = 0.017; ph.add(sc);
   }
 }
-/** 頭頂名牌：〔稱號〕徽章＋暱稱 */
-function nameSprite(name, title, me) {
-  const size = 36, ts = 26, c = document.createElement('canvas'), x = c.getContext('2d');
-  x.font = `bold ${ts}px ${FONT}`; const tw = title ? Math.ceil(x.measureText(title).width) + 20 : 0;
-  x.font = `bold ${size}px ${FONT}`; const nw = Math.ceil(x.measureText(name).width);
-  const pad = 14, gap = title ? 10 : 0, w = pad * 2 + tw + gap + nw, h = size + 22;
-  c.width = w; c.height = h;
-  x.fillStyle = 'rgba(0,0,0,.6)'; x.beginPath(); x.roundRect(0, 0, w, h, 12); x.fill();
-  x.textBaseline = 'middle';
-  if (title) {
-    x.fillStyle = '#ff9800'; x.beginPath(); x.roundRect(pad - 6, 9, tw, h - 18, 8); x.fill();
-    x.font = `bold ${ts}px ${FONT}`; x.fillStyle = '#1a1000'; x.textAlign = 'center'; x.fillText(title, pad - 6 + tw / 2, h / 2 + 2);
-  }
-  x.font = `bold ${size}px ${FONT}`; x.fillStyle = me ? '#7dff7d' : '#ffff66'; x.textAlign = 'left'; x.fillText(name, pad + tw + gap - 6, h / 2 + 2);
+/** 頭頂名牌：〔稱號〕徽章＋暱稱。自己＝綠字、連線真人＝白字加綠點、NPC＝淡黃字 */
+function nameSprite(name, title, kind) {
+  const size = 36, ts = 25, c = document.createElement('canvas'), x = c.getContext('2d'), dot = kind === 'real' ? 24 : 0;
+  x.font = `bold ${ts}px ${FONT}`; const tw = title ? Math.ceil(x.measureText(title).width) + 22 : 0;
+  x.font = `bold ${size}px ${FONT}`; const nw = Math.ceil(x.measureText(name).width), w = 34 + tw + (title ? 10 : 0) + dot + nw, h = size + 20; c.width = w; c.height = h;
+  x.fillStyle = kind === 'npc' ? 'rgba(14,18,30,.5)' : 'rgba(14,18,30,.72)'; x.beginPath(); x.roundRect(1.5, 1.5, w - 3, h - 3, h / 2 - 2); x.fill(); if (kind !== 'npc') { x.strokeStyle = kind === 'me' ? 'rgba(125,255,140,.75)' : 'rgba(255,255,255,.6)'; x.lineWidth = 3; x.stroke(); }
+  x.textBaseline = 'middle'; let X = 17;
+  if (title) { const g = x.createLinearGradient(0, 9, 0, h - 9); g.addColorStop(0, '#ffc04a'); g.addColorStop(1, '#ff8a1a'); x.fillStyle = g; x.beginPath(); x.roundRect(X - 7, 9, tw, h - 18, (h - 18) / 2); x.fill(); x.font = `bold ${ts}px ${FONT}`; x.fillStyle = '#2a1500'; x.textAlign = 'center'; x.fillText(title, X - 7 + tw / 2, h / 2 + 2); X += tw + 3; }
+  if (dot) { x.fillStyle = '#4dff7a'; x.beginPath(); x.arc(X + 8, h / 2, 7, 0, 7); x.fill(); X += dot; }
+  x.font = `bold ${size}px ${FONT}`; x.textAlign = 'left'; x.fillStyle = { me: '#8dff9a', real: '#ffffff', npc: '#ffeaa0' }[kind]; x.fillText(name, X, h / 2 + 2);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
-  s.scale.set(w * 0.012, h * 0.012, 1); s.renderOrder = 10; return s;
+  s.scale.set(w * 0.012, h * 0.012, 1); s.renderOrder = 10; return tagged(s, size, 0.012, kind);
 }
 function setName(ch, name, me, title) {
-  dispose(ch.label);
-  ch.label = nameSprite(name, title, me); ch.label.position.y = ch.topY; ch.root.add(ch.label);
+  const hid = ch.label && !ch.label.visible; dispose(ch.label);
+  ch.label = nameSprite(name, title, me ? 'me' : ch.real ? 'real' : 'npc'); ch.label.position.y = ch.topY + 0.1; ch.root.add(ch.label); if (hid) ch.label.visible = false;
 }
 /** 頭上冒對話氣泡（預設 4 秒） */
 function say(ch, text, sec = 4) {
   dispose(ch.bubble);
-  ch.bubble = bubbleSprite(text); ch.bubble.position.y = ch.topY + 0.4; ch.root.add(ch.bubble); ch.bubbleT = sec;
+  ch.bubble = bubbleSprite(text); ch.bubble.position.y = ch.topY + 0.1; ch.root.add(ch.bubble); ch.bubbleT = sec;
 }
 function animChar(ch, dt, moving) {
   if (moving) ch.phase += dt * 9; else ch.phase *= 0.85;
@@ -5236,9 +5287,10 @@ function loop() {
   } else {
   if (camera.view?.enabled) camera.clearViewOffset();
   camTarget.set(pos.x, pos.y + 1.6, pos.z);
-  camPos.set(camTarget.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, camTarget.y + Math.sin(cam.pitch) * cam.dist, camTarget.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist);
+  const pt = camStep(dt, camTarget), cd = camFit.d;
+  camPos.set(camTarget.x + Math.sin(cam.yaw) * Math.cos(pt) * cd, camTarget.y + Math.sin(pt) * cd, camTarget.z + Math.cos(cam.yaw) * Math.cos(pt) * cd);
   if (me.drunkT > 0) { const k = Math.min(1, me.drunkT / 2); camPos.x += Math.sin(now * 1.1) * 0.9 * k; camPos.z += Math.cos(now * 0.8) * 0.5 * k; }
-  camera.position.lerp(camPos, Math.min(1, dt * 8)); camera.lookAt(camTarget);
+  camera.position.lerp(camPos, Math.min(1, dt * (camFit.hit ? 11 : 8))); camera.lookAt(camTarget);
   if (me.drunkT > 0) camera.rotation.z += Math.sin(now * 1.4) * 0.06 * Math.min(1, me.drunkT / 2);   // 微醺鏡頭左右搖
   if (me.dizzyT > 0) { const k = Math.min(1, me.dizzyT / 2); cam.yaw += dt * 0.8 * k; camera.rotation.z += Math.sin(now * 2.1) * 0.28 * k; }   // 天旋地轉
   }
@@ -5269,7 +5321,7 @@ function loop() {
   // --- 多人連線：每 0.1 秒送出自己的位置（真實時間計，不受畫面卡頓影響） ---
   if (performance.now() - netT > 100) { netT = performance.now(); NET.send('move', { x: pos.x, y: pos.y, z: pos.z, yaw }); }
 
-  skyTick(dt, pos, cam.yaw); renderer.render(scene, camera);
+  leafTick(dt, st.entered && !st.dressing); tagTick(dt); skyTick(dt, pos, cam.yaw); renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
 
@@ -5354,7 +5406,7 @@ function tryJoin() {
 }
 function addRemote(p) {
   if (!p || p.id === NET.id || remotes.has(p.id)) return;
-  const ch = makeChar(p);
+  const ch = makeChar(p); ch.real = true; setName(ch, p.name, false, p.title);
   const v = new THREE.Vector3(p.x, p.y, p.z);
   remotes.set(p.id, { id: p.id, wanted: p.wanted ?? 0, name: p.name, title: p.title ?? '', avatar: p, rich: false, car: false, weapon: WEAPON[p.weapon] ? p.weapon : null, ch, pos: v.clone(), tgt: v, yaw: p.yaw, bench: -1 });
   ch.root.position.copy(v);
@@ -5437,7 +5489,7 @@ function start(data) {
   if (data?.avatar) Object.assign(st.avatar, normAvatar({ ...st.avatar, ...data.avatar }));
   if (typeof data?.papers === 'number') st.papers = data.papers;
   $('nick').value = st.avatar.name;
-  gatherPaintStatics(); paintHud();
+  gatherPaintStatics(); gatherCamBlocks(); paintHud();
   me = makeChar({ ...st.avatar, me: true });
   me.root.position.copy(pos); me.root.rotation.y = yaw;
   applyAvatar();
