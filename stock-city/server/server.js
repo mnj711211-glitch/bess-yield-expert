@@ -17,6 +17,7 @@ const { Server } = require('socket.io');
 const PORT = process.env.PORT || 3020;
 const CLIENT = path.join(__dirname, '..', 'park-online.html');
 const THREE_FILE = path.join(__dirname, 'node_modules', 'three', 'build', 'three.module.js');
+const HTM_FILE = path.join(__dirname, 'node_modules', 'htm', 'preact', 'standalone.module.js');   // 直播間用的 Preact＋htm
 const TAILWIND_FILE = path.join(__dirname, 'vendor', 'tailwind.js');   // 選用：放了就不走 CDN
 const MAX_PLAYERS = 60;
 
@@ -50,11 +51,13 @@ const app = express();
 function clientHtml() {
   let s = fs.readFileSync(CLIENT, 'utf8');                 // 每次重讀，改前端不用重啟
   s = s.replace('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js', '/vendor/three.module.js');
+  s = s.replace('https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js', '/vendor/htm-preact.js');
   if (fs.existsSync(TAILWIND_FILE)) s = s.replace('https://cdn.tailwindcss.com/3.4.16', '/vendor/tailwind.js');
   return s;
 }
 app.get('/', (req, res) => res.type('html').send(clientHtml()));
 app.get('/vendor/three.module.js', (req, res) => res.sendFile(THREE_FILE));
+app.get('/vendor/htm-preact.js', (req, res) => res.type('js').sendFile(HTM_FILE));
 app.get('/vendor/tailwind.js', (req, res) => fs.existsSync(TAILWIND_FILE) ? res.sendFile(TAILWIND_FILE) : res.sendStatus(404));
 app.get('/health', (req, res) => res.json({ ok: true, players: players.size, market: { src: market.src, time: market.time } }));
 

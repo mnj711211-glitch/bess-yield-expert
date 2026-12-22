@@ -74,6 +74,7 @@
   <span id="sbNet" class="text-slate-300">單機模式</span>
   <button id="sndBtn" type="button" aria-pressed="false" aria-label="音效開關" class="px-2 rounded bg-white/15 hover:bg-white/30">🔇<span class="m-hide"> 音效關</span></button>
   <button id="bFull" type="button" class="m-only hidden items-center px-2 rounded bg-white/15" aria-label="全螢幕橫向">⛶</button>
+  <button id="bLive" type="button" class="px-2 rounded bg-sky-600 hover:bg-sky-500 font-bold" aria-label="直播間">📺<span class="m-hide"> 直播間</span></button>
   <button id="bMore" type="button" class="m-only items-center px-2 rounded bg-amber-600 font-bold ml-auto" aria-expanded="false">🎉功能</button>
   <span class="fine-only text-slate-300">WASD 移動 · E 互動 · Space 揮拳 · M 撒錢 · C 超跑 · V 雞排 · R 暴發戶 · B 抽菸 · N 喝酒 · F 翻桌</span>
   <button id="bChat" class="ml-auto btn80 text-sm"><span class="m-hide">里民活動中心</span><span class="m-only">💬聊天</span></button>
@@ -188,7 +189,7 @@
   </div>
 </div>
 
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","htm/preact":"https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js"}}</script>
 <script type="module">
 import * as THREE from 'three';
 {
@@ -2705,6 +2706,9 @@ $('bChat').addEventListener('click', () => {
   if (document.body.classList.contains('coarse')) { setChatOpen(chatOpen = !chatOpen); if (chatOpen) { $('side').classList.remove('open'); $('bMore').setAttribute('aria-expanded', 'false'); } return; }
   setChatOpen(chatOpen = true); $('msg').focus();
 });
+// 📺 直播間（獨立模組，見檔案最後）：按鈕開關；打賞從錢包扣
+$('bLive').addEventListener('click', () => window.parkLive?.toggle());
+window.parkWallet = n => { if (st.cash < n) return false; addCash(-n); return true; };
 $('bMore').addEventListener('click', () => {
   const o = $('side').classList.toggle('open'); $('bMore').setAttribute('aria-expanded', o);
   if (o && document.body.classList.contains('coarse')) setChatOpen(chatOpen = false);
@@ -2812,7 +2816,7 @@ function punchSandbags(p, yw, w = null, drunk = false) {
 /* ===================================================================
  * 16. 輸入
  * =================================================================== */
-const typing = () => document.activeElement === $('msg') || document.activeElement === $('nick');
+const typing = () => document.activeElement === $('msg') || document.activeElement === $('nick') || !!document.activeElement?.closest?.('#live');
 const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 addEventListener('keydown', e => {
   if (typing() || !st.entered) return;
@@ -3207,5 +3211,397 @@ window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude
 <script>
 setTimeout(() => { const g = document.getElementById('go'); if (g && g.disabled) g.textContent = '3D 引擎載入失敗，請重新整理'; }, 15000);
 </script>
+<!-- ================= 📺 大公園直播間（LINE 佈局＋復古號子風）================= -->
+<style>
+  #live { --lv-bg:#ece3c8; --lv-ink:#2a2620; --lv-navy:#14375e; --lv-yel:#ffd84a; --lv-me:#8de055; --lv-me-ink:#16240c;
+    position:fixed; z-index:60; top:0; right:0; bottom:0; width:min(410px,100vw); display:flex; flex-direction:column;
+    background-color:var(--lv-bg); background-image:repeating-linear-gradient(0deg,rgba(60,50,20,.05) 0 1px,transparent 1px 22px),
+      repeating-linear-gradient(90deg,rgba(60,50,20,.05) 0 1px,transparent 1px 22px);
+    color:var(--lv-ink); font-family:'Microsoft JhengHei','PingFang TC','Noto Sans TC',sans-serif;
+    border-left:3px solid var(--lv-ink); box-shadow:-6px 0 0 rgba(0,0,0,.18);
+    transform:translateX(105%); transition:transform .28s cubic-bezier(.2,.8,.2,1); overflow:hidden; }
+  #live.open { transform:none; }
+  #live.red { --lv-me:#e8392b; --lv-me-ink:#fff; }
+  @media (max-width:640px) { #live { width:100vw; border-left:0; box-shadow:none; transform:translateY(105%); } #live.open { transform:none; } }
+  body.coarse #live { width:100vw; border-left:0; box-shadow:none; transform:translateY(105%); }
+  body.coarse #live.open { transform:none; }
+  #live button { font:inherit; color:inherit; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  #live .lv-hd { flex:none; display:flex; align-items:center; gap:6px; padding:8px 8px; padding-top:max(8px,env(safe-area-inset-top));
+    background:var(--lv-navy); color:#fff; border-bottom:3px solid var(--lv-ink); }
+  #live .lv-hd h2 { flex:1; min-width:0; margin:0; font-size:17px; font-weight:900; line-height:1.15; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #live .lv-hd small { display:block; font-size:12px; font-weight:400; color:#bcd3ee; }
+  #live .lv-ib { min-width:40px; height:40px; padding:0 8px; border-radius:6px; background:rgba(255,255,255,.12); border:2px solid rgba(255,255,255,.35); font-weight:800; }
+  #live .lv-ib:hover { background:rgba(255,255,255,.25); }
+  #live .lv-gift { background:var(--lv-yel); color:#5a2a00; border-color:var(--lv-ink); box-shadow:2px 2px 0 var(--lv-ink); }
+  #live .lv-mq { flex:none; overflow:hidden; white-space:nowrap; background:#10243d; color:var(--lv-yel); font-size:13px; padding:3px 0; border-bottom:2px solid var(--lv-ink); }
+  #live .lv-mq span { display:inline-block; padding-left:100%; animation:lvMq 16s linear infinite; }
+  @keyframes lvMq { to { transform:translateX(-100%); } }
+  #live .lv-pane { flex:1; min-height:0; display:flex; flex-direction:column; position:relative; }
+  #live .lv-in-r { animation:lvInR .25s ease-out; } #live .lv-in-l { animation:lvInL .25s ease-out; }
+  @keyframes lvInR { from { transform:translateX(40px); opacity:0; } } @keyframes lvInL { from { transform:translateX(-40px); opacity:0; } }
+  /* 大廳 */
+  #live .lv-bar { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:8px 10px; border-bottom:2px dashed rgba(42,38,32,.35); font-size:13px; }
+  #live .lv-sw { display:inline-flex; align-items:center; gap:6px; padding:4px 8px; border:2px solid var(--lv-ink); border-radius:999px; background:#fffaf0; font-weight:700; }
+  #live .lv-sw i { width:30px; height:16px; border-radius:9px; background:#b9b2a0; position:relative; border:1.5px solid var(--lv-ink); transition:.2s; }
+  #live .lv-sw i::after { content:''; position:absolute; top:1px; left:1px; width:11px; height:11px; border-radius:50%; background:#fff; border:1px solid var(--lv-ink); transition:.2s; }
+  #live .lv-sw[aria-checked=true] i { background:#3fae2a; } #live .lv-sw[aria-checked=true] i::after { left:15px; }
+  #live .lv-seg { display:inline-flex; border:2px solid var(--lv-ink); border-radius:6px; overflow:hidden; }
+  #live .lv-seg button { padding:3px 8px; background:#fffaf0; font-weight:700; font-size:12px; border:0; }
+  #live .lv-seg button[aria-pressed=true] { background:var(--lv-ink); color:#fff; }
+  #live .lv-alias { flex-basis:100%; font-size:12px; color:#5d5644; }
+  #live .lv-new { flex:none; margin:10px; padding:11px; border:3px solid var(--lv-ink); border-radius:10px; background:var(--lv-yel); font-weight:900; font-size:16px; box-shadow:4px 4px 0 var(--lv-ink); }
+  #live .lv-new:active { transform:translate(2px,2px); box-shadow:2px 2px 0 var(--lv-ink); }
+  #live .lv-list { flex:1; overflow:auto; padding:0 10px 14px; }
+  #live .lv-room { width:100%; display:flex; gap:10px; align-items:center; text-align:left; padding:10px; margin-bottom:8px; background:#fffaf0; border:2px solid var(--lv-ink); border-radius:10px; box-shadow:3px 3px 0 rgba(42,38,32,.85); }
+  #live .lv-room:hover { background:#fff3cf; }
+  #live .lv-ico { flex:none; width:48px; height:48px; border-radius:50%; display:grid; place-items:center; font-size:25px; border:2px solid var(--lv-ink); }
+  #live .lv-rm { flex:1; min-width:0; }
+  #live .lv-rm b { font-size:15px; } #live .lv-rm .lv-tag { font-size:11px; padding:0 5px; margin-left:4px; border:1.5px solid var(--lv-ink); border-radius:4px; background:#dff0d4; vertical-align:2px; }
+  #live .lv-rm p { margin:2px 0 0; font-size:12.5px; color:#5d5644; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #live .lv-rs { flex:none; text-align:right; font-size:11.5px; color:#5d5644; display:flex; flex-direction:column; align-items:flex-end; gap:4px; }
+  #live .lv-badge { min-width:20px; height:20px; padding:0 6px; border-radius:10px; background:#e8392b; color:#fff; font-weight:800; font-size:12px; line-height:20px; text-align:center; }
+  /* 聊天 */
+  #live .lv-log { flex:1; overflow:auto; padding:10px 10px 6px; overscroll-behavior:contain; }
+  #live .lv-day { text-align:center; margin:4px 0 10px; } #live .lv-day span { font-size:12px; background:rgba(42,38,32,.55); color:#fff; padding:2px 10px; border-radius:999px; }
+  #live .lv-sys { text-align:center; font-size:12px; color:#5d5644; margin:6px 0; }
+  #live .lv-msg { display:flex; gap:7px; margin:9px 0; align-items:flex-start; }
+  #live .lv-msg.me { flex-direction:row-reverse; }
+  #live .lv-av { flex:none; width:36px; height:36px; border-radius:50%; display:grid; place-items:center; font-size:18px; border:2px solid var(--lv-ink); }
+  #live .lv-col { max-width:74%; display:flex; flex-direction:column; align-items:flex-start; }
+  #live .lv-msg.me .lv-col { align-items:flex-end; }
+  #live .lv-nm { font-size:12px; color:#4b4535; margin:0 0 2px 2px; font-weight:700; }
+  #live .lv-nm em { font-style:normal; font-weight:400; color:#857c64; }
+  #live .lv-row { display:flex; align-items:flex-end; gap:5px; }
+  #live .lv-msg.me .lv-row { flex-direction:row-reverse; }
+  #live .lv-bub { padding:7px 11px; border:1.5px solid var(--lv-ink); border-radius:4px 14px 14px 14px; background:#fffaf0; box-shadow:2px 2px 0 rgba(42,38,32,.75); font-size:15px; line-height:1.4; word-break:break-word; white-space:pre-wrap; }
+  #live .lv-msg.me .lv-bub { background:var(--lv-me); color:var(--lv-me-ink); border-radius:14px 4px 14px 14px; }
+  #live .lv-meta { font-size:10.5px; color:#857c64; line-height:1.2; white-space:nowrap; text-align:right; }
+  #live .lv-msg:not(.me) .lv-meta { text-align:left; }
+  #live .lv-stk { padding:8px 10px; border:2px solid var(--lv-ink); border-radius:12px; background:#fff; box-shadow:3px 3px 0 var(--lv-ink); text-align:center; transform:rotate(-2deg); }
+  #live .lv-msg.me .lv-stk { transform:rotate(2deg); }
+  #live .lv-stk b { display:block; font-size:42px; line-height:1.1; } #live .lv-stk span { font-weight:900; font-size:14px; }
+  #live .lv-gline { margin:8px auto; max-width:92%; text-align:center; font-size:12.5px; padding:4px 10px; border:1.5px dashed #9a6b00; border-radius:8px; background:#fff1bf; color:#6a4300; }
+  #live .lv-more { position:absolute; left:50%; transform:translateX(-50%); bottom:8px; padding:4px 12px; border-radius:999px; border:2px solid var(--lv-ink); background:#fffaf0; font-size:12px; font-weight:800; box-shadow:2px 2px 0 var(--lv-ink); }
+  #live .lv-ban { position:absolute; left:0; top:30%; white-space:nowrap; z-index:3; pointer-events:none; padding:8px 16px; font-weight:900; font-size:15px;
+    background:linear-gradient(#d3261b,#a3170f); color:var(--lv-yel); border:3px solid var(--lv-ink); box-shadow:4px 4px 0 var(--lv-ink); text-shadow:1px 1px 0 #000; animation:lvFly 4.2s linear forwards; }
+  #live .lv-ban:nth-of-type(2n) { top:44%; } #live .lv-ban:nth-of-type(3n) { top:18%; }
+  @keyframes lvFly { from { transform:translateX(min(420px,100vw)); } to { transform:translateX(-110%); } }
+  #live .lv-rain { position:absolute; top:-30px; font-size:26px; pointer-events:none; z-index:2; animation:lvRain 2.4s ease-in forwards; }
+  @keyframes lvRain { to { transform:translateY(520px) rotate(300deg); opacity:.2; } }
+  #live .lv-ft { flex:none; border-top:3px solid var(--lv-ink); background:#f6efd9; padding:7px 8px; padding-bottom:max(7px,env(safe-area-inset-bottom)); }
+  #live .lv-who { font-size:11.5px; color:#5d5644; margin:0 2px 5px; display:flex; gap:6px; align-items:center; }
+  #live .lv-who button { padding:1px 7px; border:1.5px solid var(--lv-ink); border-radius:999px; background:#fffaf0; font-size:11.5px; font-weight:700; }
+  #live .lv-form { display:flex; gap:6px; }
+  #live .lv-form input { flex:1; min-width:0; height:42px; padding:0 10px; font-size:16px; border:2px solid var(--lv-ink); border-radius:8px; background:#fffdf6; color:var(--lv-ink); outline:none; box-shadow:inset 2px 2px 0 rgba(0,0,0,.08); }
+  #live .lv-form input:focus { border-color:var(--lv-navy); }
+  #live .lv-btn { height:42px; padding:0 12px; border:2px solid var(--lv-ink); border-radius:8px; background:#fffaf0; font-weight:900; box-shadow:2px 2px 0 var(--lv-ink); }
+  #live .lv-btn:active { transform:translate(1px,1px); box-shadow:1px 1px 0 var(--lv-ink); }
+  #live .lv-send { background:#06c755; color:#fff; } #live.red .lv-send { background:#e8392b; }
+  #live .lv-btn[aria-pressed=true] { background:var(--lv-yel); }
+  #live .lv-pop { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; padding:8px 0 4px; animation:lvUp .18s ease-out; }
+  @keyframes lvUp { from { transform:translateY(14px); opacity:0; } }
+  #live .lv-pop button { padding:6px 2px; border:2px solid var(--lv-ink); border-radius:8px; background:#fff; font-size:11.5px; font-weight:800; line-height:1.2; }
+  #live .lv-pop button b { display:block; font-size:26px; }
+  #live .lv-pop button:hover { background:#fff3cf; }
+  #live .lv-gpop { grid-template-columns:repeat(2,1fr); }
+  #live .lv-gpop button { display:flex; align-items:center; gap:8px; text-align:left; padding:8px; font-size:13px; } #live .lv-gpop button b { font-size:28px; }
+  #live .lv-gpop small { display:block; font-weight:400; color:#857c64; }
+  /* 開房視窗 */
+  #live .lv-mask { position:absolute; inset:0; z-index:5; background:rgba(20,16,8,.55); display:flex; align-items:center; justify-content:center; padding:14px; animation:lvFade .15s; }
+  @keyframes lvFade { from { opacity:0; } }
+  #live .lv-dlg { width:100%; max-width:360px; background:var(--lv-bg); border:3px solid var(--lv-ink); border-radius:12px; box-shadow:6px 6px 0 var(--lv-ink); overflow:hidden; animation:lvUp .2s ease-out; }
+  #live .lv-dlg h3 { margin:0; padding:9px 12px; background:var(--lv-navy); color:#fff; font-size:16px; border-bottom:3px solid var(--lv-ink); }
+  #live .lv-dlg form { padding:12px; display:flex; flex-direction:column; gap:10px; }
+  #live .lv-dlg label { font-size:13px; font-weight:800; display:flex; flex-direction:column; gap:4px; }
+  #live .lv-dlg input { height:40px; padding:0 10px; font-size:16px; border:2px solid var(--lv-ink); border-radius:8px; background:#fffdf6; color:var(--lv-ink); }
+  #live .lv-tags { display:flex; flex-wrap:wrap; gap:6px; }
+  #live .lv-tags button { padding:5px 10px; border:2px solid var(--lv-ink); border-radius:999px; background:#fffaf0; font-weight:800; font-size:13px; }
+  #live .lv-tags button[aria-pressed=true] { background:var(--lv-ink); color:var(--lv-yel); }
+  #live .lv-acts { display:flex; gap:8px; justify-content:flex-end; }
+  #live .lv-err { color:#b3261e; font-size:12px; min-height:1em; }
+</style>
+<div id="live" role="dialog" aria-label="大公園直播間" aria-hidden="true"></div>
+<script type="module">
+import { html, render, useState, useEffect, useRef, useMemo } from 'htm/preact';
+
+/* =====================================================================
+ * 後端接口（目前是假資料 Mock，畫面只透過 liveApi 拿資料）
+ * ---------------------------------------------------------------------
+ * 之後接 Socket.io：只要把下面 createMockApi() 換成 createSocketApi(socket)，
+ * 畫面元件一行都不用改。事件約定：
+ *
+ *  前端 → 伺服器（emit，第三個參數是 ack 回呼）
+ *   'list_rooms'    {}                                   ack(rooms[])
+ *   'create_room'   { title, intro, tag }                ack({ ok, room } | { ok:false, error })
+ *   'join_room'     { roomId, alias|null }               ack({ ok, room, history: msg[] })
+ *   'leave_room'    { roomId }
+ *   'send_message'  { roomId, kind:'text'|'sticker', text?, sticker? }
+ *   'send_gift'     { roomId, gift }                     ack({ ok } | { ok:false, error:'錢不夠' })
+ *
+ *  伺服器 → 前端（on）
+ *   'room_list'     rooms[]                              大廳列表整包更新（有人開房／關房）
+ *   'room_message'  { roomId, msg }                      任何房間的新訊息（大廳用來更新預覽、未讀）
+ *   'room_gift'     { roomId, from, gift, to }           打賞廣播（播橫幅動畫）
+ *   'room_count'    { roomId, count }                    在線人數變動
+ *
+ *  資料格式
+ *   room = { id, icon, title, intro, tag, host, count, last: msg|null }
+ *   msg  = { id, kind:'text'|'sticker'|'gift'|'system', uid, name, avatar, color, anon, text, sticker, gift, t }
+ * ===================================================================== */
+const TAGS = ['#取暖', '#報明牌', '#炫耀', '#純喇賽'];
+const TAG_ICON = { '#取暖': '🥲', '#報明牌': '🔮', '#炫耀': '🏎️', '#純喇賽': '🍻' };
+const TAG_COLOR = { '#取暖': '#bcd7f0', '#報明牌': '#f3d27a', '#炫耀': '#f4a7a0', '#純喇賽': '#b8e0a8' };
+const STICKERS = [
+  { id: 'up', e: '📈', t: '噴啦！' }, { id: 'park', e: '📉', t: '公園見' }, { id: 'clown', e: '🤡', t: '小丑竟是我自己' }, { id: 'chair', e: '🪑', t: '拿椅子來' },
+  { id: 'leek', e: '🥬', t: '韭菜收割中' }, { id: 'pray', e: '🙏', t: '拜託漲停' }, { id: 'grad', e: '🎓', t: '畢業了' }, { id: 'money', e: '🧧', t: '發財啦' },
+];
+const GIFTS = [
+  { id: 'sausage', e: '🌭', n: '紅通通大香腸', unit: '一根', price: 20 }, { id: 'box', e: '📦', n: '頂級豪宅紙箱', unit: '一個', price: 50 },
+  { id: 'beer', e: '🍺', n: '冰涼台啤', unit: '一手', price: 30 }, { id: 'garlic', e: '🧄', n: '蒜頭綠油精', unit: '一份', price: 10 },
+];
+const stickerOf = id => STICKERS.find(s => s.id === id) ?? STICKERS[0];
+const giftOf = id => GIFTS.find(g => g.id === id) ?? GIFTS[0];
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const hhmm = t => { const d = new Date(t); return `${d.getHours() < 12 ? '上午' : '下午'} ${(d.getHours() % 12) || 12}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const COLORS = ['#f6c4a8', '#c9e4b4', '#b8d4f2', '#f2e199', '#e3c4f0', '#f5b5b5', '#bfe8e2'];
+const colorOf = s => COLORS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+const AV = ['🧓', '👵', '🧑‍💼', '👩‍🦰', '🧔', '👨‍🔧', '🙎', '🐒'];
+const avOf = s => AV[[...s].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) % AV.length];
+/** 韭菜模式匿名稱號：套牢的台積電股東 #87 */
+const anonName = () => `${pick(['套牢的', '住套房的', '凹單中的', '停損失敗的', '存股的', '當沖的', '畢業的', '睡公園的'])}${pick(['台積電', '鴻海', '長榮', '聯發科', '0050', '廣達'])}${pick(['股東', '散戶', '韭菜', '信徒', '少年'])} #${10 + Math.floor(Math.random() * 90)}`;
+const preview = m => !m ? '' : m.kind === 'sticker' ? `${m.name}：[貼圖] ${stickerOf(m.sticker).t}` : m.kind === 'gift' ? `🎁 ${m.name} 送出${giftOf(m.gift).n}` : m.kind === 'system' ? m.text : `${m.name}：${m.text}`;
+
+/* ---------- 假資料伺服器 ---------- */
+function createMockApi() {
+  const subs = {}; const emit = (ev, d) => (subs[ev] || []).forEach(f => f(d));
+  let seq = 1; const now = Date.now();
+  const BOTS = ['套牢阿伯', '存股阿姨', '韭菜王', '當沖小妹', '台積電少年', '融資哥', '期貨大叔', '退休老師'];
+  const LINES = {
+    '#報明牌': ['明天開盤直接噴', '我老師說這支要上千', '量縮價穩，準備發動', '內線消息：明天記得看盤', '主力在吃貨啦看不出來嗎', '外資今天又倒貨…', '這波站上月線就是多頭'],
+    '#取暖': ['買在最高點的請舉手 🙋', '我已經住套房三年了', '帳面 -45%，心如止水', '今晚公園長椅還有位子嗎', '老婆問我股票呢，我說在睡覺', '停損？那是什麼可以吃嗎', '抱著抱著就會回來的吧…'],
+    '#炫耀': ['今天當沖賺一台 PS5', '對帳單貼不上來啦 反正很紅', '超跑停在大樓樓下，自己去看', '雞排我請，一人一塊', '漲停打開我先下車了，謝謝韭菜', '這週 +38%，就這樣'],
+    '#純喇賽': ['公園那個香腸伯又出老千', '有人要去釣蝦嗎', '外資大戶又在丟綠棒了快跑', '划酒拳輸了現在天旋地轉', '今天的苦瓜汁特別苦', '剛搶到豪宅紙箱，今晚好眠'],
+  };
+  const mk = (room, o) => ({ id: 'm' + seq++, t: Date.now(), anon: false, ...o, ...(o.uid?.startsWith('bot:') ? { avatar: avOf(o.name), color: colorOf(o.name) } : {}) });
+  const botMsg = room => {
+    const name = !room.mine && Math.random() < 0.2 ? room.host : pick(BOTS), r = Math.random();
+    if (r < 0.14) return mk(room, { kind: 'sticker', uid: 'bot:' + name, name, sticker: pick(STICKERS).id });
+    if (r < 0.2 && name !== room.host) return mk(room, { kind: 'gift', uid: 'bot:' + name, name, gift: pick(GIFTS).id, to: room.host });
+    return mk(room, { kind: 'text', uid: 'bot:' + name, name, text: pick(LINES[room.tag] ?? LINES['#純喇賽']) });
+  };
+  const rooms = [
+    { id: 'r1', title: '台積電信徒禱告會', intro: '千金股不是夢，跌了就加碼', tag: '#報明牌', host: '台積電少年', count: 128 },
+    { id: 'r2', title: '長榮套牢取暖區', intro: '買在 230 的請舉手，互相取暖', tag: '#取暖', host: '套牢阿伯', count: 76 },
+    { id: 'r3', title: '今天又賺一台超跑', intro: '不服來辯，對帳單在這', tag: '#炫耀', host: '當沖小妹', count: 41 },
+    { id: 'r4', title: '收盤後公園喇賽', intro: '聊股票以外的事，禁止報明牌', tag: '#純喇賽', host: '韭菜王', count: 33 },
+  ].map(r => ({ ...r, icon: TAG_ICON[r.tag], last: null }));
+  const hist = {};
+  rooms.forEach(r => { hist[r.id] = [mk(r, { kind: 'system', text: `${r.host} 開了直播間「${r.title}」` })]; for (let i = 0; i < 6; i++) { const m = botMsg(r); m.t = now - (6 - i) * 47_000; hist[r.id].push(m); } r.last = hist[r.id].at(-1); });
+  const push = (r, m) => { (hist[r.id] ||= []).push(m); if (hist[r.id].length > 150) hist[r.id].shift(); r.last = m; emit('room_message', { roomId: r.id, msg: m }); if (m.kind === 'gift') emit('room_gift', { roomId: r.id, from: m.name, gift: m.gift, to: m.to }); };
+  let joined = null;
+  // 假裝別人在講話：在房內講快一點，其他房慢一點（大廳預覽、未讀會跟著跳）
+  setInterval(() => {
+    const r = joined && Math.random() < 0.7 ? rooms.find(x => x.id === joined) : pick(rooms); if (!r) return;
+    push(r, botMsg(r));
+    if (Math.random() < 0.4) { r.count = Math.max(1, r.count + pick([-2, -1, 1, 1, 2, 3])); emit('room_count', { roomId: r.id, count: r.count }); }
+  }, 2600);
+  return {
+    on(ev, f) { (subs[ev] ||= []).push(f); return () => { subs[ev] = subs[ev].filter(x => x !== f); }; },
+    // socket.emit('list_rooms', {}, ack)
+    listRooms: async () => rooms.map(r => ({ ...r })),
+    // socket.emit('create_room', { title, intro, tag }, ack)
+    async createRoom({ title, intro, tag }, me) {
+      const r = { id: 'r' + seq++, title, intro, tag, icon: TAG_ICON[tag], host: me.name, mine: true, count: 1, last: null };
+      rooms.unshift(r); hist[r.id] = []; push(r, mk(r, { kind: 'system', text: `${me.name} 開了直播間「${title}」` }));
+      emit('room_list', rooms.map(x => ({ ...x }))); return { ok: true, room: { ...r } };
+    },
+    // socket.emit('join_room', { roomId, alias }, ack)
+    async joinRoom(roomId, me) {
+      const r = rooms.find(x => x.id === roomId); if (!r) return { ok: false, error: '房間不見了' };
+      joined = roomId; r.count++; emit('room_count', { roomId, count: r.count });
+      setTimeout(() => push(r, mk(r, { kind: 'system', text: `${me.name} 進入直播間` })), 50);
+      return { ok: true, room: { ...r }, history: hist[roomId].slice(-80) };
+    },
+    // socket.emit('leave_room', { roomId })
+    leaveRoom(roomId) { const r = rooms.find(x => x.id === roomId); if (r) { r.count = Math.max(1, r.count - 1); emit('room_count', { roomId, count: r.count }); } joined = null; },
+    // socket.emit('send_message', { roomId, kind, text|sticker })
+    sendMessage(roomId, body, me) { const r = rooms.find(x => x.id === roomId); if (r) push(r, mk(r, { ...body, uid: me.uid, name: me.name, avatar: me.avatar, color: me.color, anon: me.anon })); },
+    // socket.emit('send_gift', { roomId, gift }, ack)
+    async sendGift(roomId, giftId, me) {
+      const r = rooms.find(x => x.id === roomId); if (!r) return { ok: false };
+      push(r, mk(r, { kind: 'gift', uid: me.uid, name: me.name, avatar: me.avatar, color: me.color, anon: me.anon, gift: giftId, to: r.host }));
+      // 房主回禮，讓畫面有反應（自己開的房就不用）
+      const g = giftOf(giftId); if (!r.mine) setTimeout(() => push(r, mk(r, { kind: 'text', uid: 'bot:' + r.host, name: r.host, text: pick(['感謝老闆！老闆發大財 🙏', `謝謝 ${me.name}！今晚加菜`, `這${g.unit}${g.n}我收下了，明天報你飆股`, '大哥大氣！全場給他掌聲 👏']) })), 1200);
+      return { ok: true };
+    },
+  };
+}
+const liveApi = createMockApi();
+
+/* ---------- 遊戲那邊的身分、錢包（直播間不直接碰遊戲變數，只走這兩個小接口） ---------- */
+const gameName = () => document.getElementById('sbName')?.textContent?.trim() || '少年股神';
+const spend = n => window.parkWallet ? window.parkWallet(n) : true;
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('live.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('live.' + k, JSON.stringify(v)); } catch {} } };
+
+function Switch({ on, onClick, children }) { return html`<button type="button" class="lv-sw" role="switch" aria-checked=${on} onClick=${onClick}><i></i>${children}</button>`; }
+
+function Lobby({ rooms, unread, anon, alias, setAnon, reroll, red, setRed, onOpen, onNew, onClose }) {
+  return html`<div class="lv-pane lv-in-l">
+    <div class="lv-hd"><h2>📺 大公園直播間<small>${rooms.length} 間開播中 · ${rooms.reduce((a, r) => a + r.count, 0)} 人在線</small></h2>
+      <button class="lv-ib" onClick=${onClose} aria-label="關閉直播間">✕</button></div>
+    <div class="lv-mq"><span>📢 歡迎進入直播間，投資有賺有賠，吵架請移駕競技場　　📢 報明牌不負責，賠錢請自己去公園睡　　📢 打賞會從遊戲錢包扣</span></div>
+    <div class="lv-bar">
+      <${Switch} on=${anon} onClick=${() => setAnon(!anon)}>🥬 韭菜模式（匿名）<//>
+      <span class="lv-seg" role="group" aria-label="自己的氣泡顏色"><button type="button" aria-pressed=${!red} onClick=${() => setRed(false)}>LINE 綠</button><button type="button" aria-pressed=${red} onClick=${() => setRed(true)}>漲停紅</button></span>
+      <span class="lv-alias">發言身分：<b>${anon ? alias : gameName()}</b>${anon && html` <button type="button" class="lv-sw" style="padding:0 7px" onClick=${reroll}>🎲 換一個</button>`}</span>
+    </div>
+    <button class="lv-new" onClick=${onNew}>＋ 開設新聊天室</button>
+    <div class="lv-list">
+      ${rooms.map(r => html`<button key=${r.id} class="lv-room" onClick=${() => onOpen(r.id)}>
+        <span class="lv-ico" style=${{ background: TAG_COLOR[r.tag] }}>${r.icon}</span>
+        <span class="lv-rm"><b>${r.title}</b><span class="lv-tag">${r.tag}</span><p>房主 ${r.host} · ${r.intro}</p><p>${preview(r.last)}</p></span>
+        <span class="lv-rs"><span>${r.last ? hhmm(r.last.t) : ''}</span><span>👥 ${r.count}</span>${unread[r.id] ? html`<span class="lv-badge">${unread[r.id] > 99 ? '99+' : unread[r.id]}</span>` : ''}</span>
+      </button>`)}
+    </div>
+  </div>`;
+}
+
+function Msg({ m, me, count }) {
+  if (m.kind === 'system') return html`<div class="lv-sys">${m.text}</div>`;
+  if (m.kind === 'gift') { const g = giftOf(m.gift); return html`<div class="lv-gline">✨ ${m.name} 送給房主 ${m.to} ${g.unit} ${g.e}【${g.n}】</div>`; }
+  const mine = m.uid === me.uid, read = Math.max(1, Math.min(count - 1, 3 + (m.id.length * 7 + m.t) % 40));
+  return html`<div class=${'lv-msg' + (mine ? ' me' : '')}>
+    ${!mine && html`<span class="lv-av" style=${{ background: m.color }}>${m.avatar}</span>`}
+    <div class="lv-col">
+      ${!mine && html`<div class="lv-nm">${m.name}${m.anon ? html` <em>（匿名）</em>` : ''}</div>`}
+      <div class="lv-row">
+        ${m.kind === 'sticker' ? html`<div class="lv-stk"><b>${stickerOf(m.sticker).e}</b><span>${stickerOf(m.sticker).t}</span></div>` : html`<div class="lv-bub">${m.text}</div>`}
+        <div class="lv-meta">${mine ? html`已讀 ${read}<br/>` : ''}${hhmm(m.t)}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function Room({ room, msgs, me, banners, rain, onBack, onClose, onSend, onSticker, onGift, toggleAnon }) {
+  const [text, setText] = useState(''), [pop, setPop] = useState(null), [atEnd, setAtEnd] = useState(true), [fresh, setFresh] = useState(0);
+  const logRef = useRef(), inRef = useRef();
+  useEffect(() => { const el = logRef.current; if (!el) return; if (atEnd) requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; }); else setFresh(n => n + 1); }, [msgs.at(-1)?.id]);
+  useEffect(() => { const el = logRef.current; if (el) el.scrollTop = el.scrollHeight; }, [room.id]);
+  const onScroll = e => { const el = e.currentTarget, end = el.scrollHeight - el.scrollTop - el.clientHeight < 40; setAtEnd(end); if (end) setFresh(0); };
+  const toEnd = () => { const el = logRef.current; el.scrollTop = el.scrollHeight; setFresh(0); setAtEnd(true); };
+  const submit = e => { e.preventDefault(); const t = text.trim(); if (!t) return; onSend(t.slice(0, 120)); setText(''); setPop(null); setAtEnd(true); };
+  return html`<div class="lv-pane lv-in-r">
+    <div class="lv-hd">
+      <button class="lv-ib" onClick=${onBack} aria-label="返回大廳">‹ 大廳</button>
+      <h2>${room.icon} ${room.title}<small>👥 ${room.count} 人在線 · 房主 ${room.host} · ${room.tag}</small></h2>
+      <button class=${'lv-ib lv-gift'} aria-pressed=${pop === 'gift'} onClick=${() => setPop(pop === 'gift' ? null : 'gift')}>🎁 打賞</button>
+      <button class="lv-ib" onClick=${onClose} aria-label="關閉直播間">✕</button>
+    </div>
+    <div class="lv-mq"><span>📢 歡迎進入直播間，投資有賺有賠，吵架請移駕競技場　　📢 ${room.intro}</span></div>
+    <div class="lv-pane">
+      <div class="lv-log" ref=${logRef} onScroll=${onScroll}>
+        <div class="lv-day"><span>今天</span></div>
+        ${msgs.map(m => html`<${Msg} key=${m.id} m=${m} me=${me} count=${room.count}/>`)}
+      </div>
+      ${banners.map(b => html`<div key=${b.id} class="lv-ban">✨ [${b.from}] 送給房主 ${b.gift.unit} ${b.gift.e}[${b.gift.n}]</div>`)}
+      ${rain.map(r => html`<span key=${r.id} class="lv-rain" style=${{ left: r.x + '%', animationDelay: r.d + 's' }}>${r.e}</span>`)}
+      ${!atEnd && fresh > 0 && html`<button class="lv-more" onClick=${toEnd}>▼ ${fresh} 則新訊息</button>`}
+    </div>
+    <div class="lv-ft">
+      ${pop === 'stk' && html`<div class="lv-pop" role="group" aria-label="貼圖">${STICKERS.map(s => html`<button key=${s.id} type="button" onClick=${() => { onSticker(s.id); setPop(null); setAtEnd(true); }}><b>${s.e}</b>${s.t}</button>`)}</div>`}
+      ${pop === 'gift' && html`<div class="lv-pop lv-gpop" role="group" aria-label="打賞">${GIFTS.map(g => html`<button key=${g.id} type="button" onClick=${() => { onGift(g.id); setPop(null); setAtEnd(true); }}><b>${g.e}</b><span>${g.n}<small>${g.price} 元 · 送給房主</small></span></button>`)}</div>`}
+      <div class="lv-who">以 <b>${me.name}</b> 發言 <button type="button" onClick=${toggleAnon}>${me.anon ? '👤 改用本名' : '🥬 切換匿名'}</button></div>
+      <form class="lv-form" onSubmit=${submit}>
+        <button type="button" class="lv-btn" aria-pressed=${pop === 'stk'} onClick=${() => setPop(pop === 'stk' ? null : 'stk')} aria-label="貼圖">😆</button>
+        <input ref=${inRef} value=${text} onInput=${e => setText(e.currentTarget.value)} maxlength="120" placeholder="輸入訊息…" enterkeyhint="send" aria-label="輸入訊息"/>
+        <button class="lv-btn lv-send">送出</button>
+      </form>
+    </div>
+  </div>`;
+}
+
+function NewRoom({ onCancel, onCreate }) {
+  const [title, setTitle] = useState(''), [intro, setIntro] = useState(''), [tag, setTag] = useState('#純喇賽'), [err, setErr] = useState('');
+  const go = e => { e.preventDefault(); if (title.trim().length < 2) return setErr('房間主題至少 2 個字'); onCreate({ title: title.trim().slice(0, 18), intro: intro.trim().slice(0, 30) || '房主很懶，什麼都沒寫', tag }); };
+  return html`<div class="lv-mask" onClick=${e => e.target === e.currentTarget && onCancel()}>
+    <div class="lv-dlg" role="dialog" aria-label="開設新聊天室"><h3>＋ 開設新聊天室</h3>
+      <form onSubmit=${go}>
+        <label>房間主題<input value=${title} onInput=${e => { setTitle(e.currentTarget.value); setErr(''); }} maxlength="18" placeholder="例：0050 存股不歸路" autofocus/></label>
+        <label>一句話簡介<input value=${intro} onInput=${e => setIntro(e.currentTarget.value)} maxlength="30" placeholder="例：越跌越買，買到公司是我的"/></label>
+        <div><div style="font-size:13px;font-weight:800;margin-bottom:5px">標籤</div>
+          <div class="lv-tags">${TAGS.map(t => html`<button key=${t} type="button" aria-pressed=${tag === t} onClick=${() => setTag(t)}>${TAG_ICON[t]} ${t}</button>`)}</div></div>
+        <div class="lv-err">${err}</div>
+        <div class="lv-acts"><button type="button" class="lv-btn" onClick=${onCancel}>取消</button><button class="lv-btn lv-send">開播！</button></div>
+      </form>
+    </div>
+  </div>`;
+}
+
+function LiveApp() {
+  const [open, setOpen] = useState(false), [view, setView] = useState('lobby'), [rooms, setRooms] = useState([]), [roomId, setRoomId] = useState(null);
+  const [msgs, setMsgs] = useState([]), [unread, setUnread] = useState({}), [creating, setCreating] = useState(false);
+  const [anon, setAnonS] = useState(store.get('anon', false)), [alias, setAlias] = useState(store.get('alias', null) || anonName()), [red, setRedS] = useState(store.get('red', false));
+  const [banners, setBanners] = useState([]), [rain, setRain] = useState([]);
+  const cur = useRef({}); cur.current = { open, roomId, view };
+  const setAnon = v => { setAnonS(v); store.set('anon', v); };
+  const setRed = v => { setRedS(v); store.set('red', v); };
+  const reroll = () => { const a = anonName(); setAlias(a); store.set('alias', a); };
+  useEffect(() => store.set('alias', alias), []);
+  const name = anon ? alias : gameName();
+  const me = useMemo(() => ({ uid: 'me', name, anon, avatar: anon ? '🥬' : '😎', color: anon ? '#9fd18b' : colorOf(name) }), [name, anon]);
+
+  useEffect(() => {
+    liveApi.listRooms().then(setRooms);
+    const offs = [
+      liveApi.on('room_list', setRooms),
+      liveApi.on('room_count', ({ roomId, count }) => setRooms(rs => rs.map(r => r.id === roomId ? { ...r, count } : r))),
+      liveApi.on('room_message', ({ roomId, msg }) => {
+        setRooms(rs => rs.map(r => r.id === roomId ? { ...r, last: msg } : r));
+        const c = cur.current;
+        if (c.roomId === roomId && c.view === 'room') setMsgs(ms => [...ms.slice(-149), msg]);
+        else if (msg.kind !== 'system') setUnread(u => ({ ...u, [roomId]: (u[roomId] || 0) + 1 }));
+      }),
+      liveApi.on('room_gift', ({ roomId, from, gift }) => {
+        const c = cur.current; if (c.roomId !== roomId || c.view !== 'room') return;
+        const g = giftOf(gift), id = Math.random();
+        setBanners(b => [...b.slice(-2), { id, from, gift: g }]); setTimeout(() => setBanners(b => b.filter(x => x.id !== id)), 4300);
+        const drops = Array.from({ length: 10 }, (_, i) => ({ id: id + i + 1, e: g.e, x: 5 + Math.random() * 88, d: Math.random() * 0.8 }));
+        setRain(r => [...r, ...drops]); setTimeout(() => setRain(r => r.filter(x => !drops.includes(x))), 3400);
+      }),
+    ];
+    // 遊戲那邊呼叫：window.parkLive.open() / close() / toggle()
+    window.parkLive = { open: () => setOpen(true), close: () => setOpen(false), toggle: () => setOpen(o => !o), get isOpen() { return cur.current.open; } };
+    return () => offs.forEach(f => f());
+  }, []);
+  useEffect(() => { const el = document.getElementById('live'); el.classList.toggle('open', open); el.classList.toggle('red', red); el.setAttribute('aria-hidden', String(!open)); if (!open) document.activeElement?.closest?.('#live') && document.activeElement.blur(); document.dispatchEvent(new CustomEvent('parklive', { detail: { open } })); }, [open, red]);
+  useEffect(() => {
+    if (!open) return;
+    const k = e => { if (e.key !== 'Escape') return; if (creating) setCreating(false); else if (view === 'room') back(); else setOpen(false); };
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k);
+  }, [open, creating, view]);
+
+  async function enter(id) {
+    const res = await liveApi.joinRoom(id, me); if (!res.ok) return;
+    setRoomId(id); setMsgs(res.history); setUnread(u => ({ ...u, [id]: 0 })); setView('room'); setBanners([]); setRain([]);
+  }
+  function back() { if (roomId) liveApi.leaveRoom(roomId); setView('lobby'); setRoomId(null); setMsgs([]); setBanners([]); setRain([]); }
+  async function create(d) { const res = await liveApi.createRoom(d, me); setCreating(false); if (res.ok) enter(res.room.id); }
+  async function gift(id) {
+    const g = giftOf(id); if (!spend(g.price)) { liveApi.sendMessage(roomId, { kind: 'text', text: `（想送${g.n}但錢包不夠 ${g.price} 元…）` }, me); return; }
+    await liveApi.sendGift(roomId, id, me);
+  }
+  const room = rooms.find(r => r.id === roomId);
+  return html`
+    ${view === 'room' && room
+      ? html`<${Room} room=${room} msgs=${msgs} me=${me} banners=${banners} rain=${rain} onBack=${back} onClose=${() => setOpen(false)}
+          onSend=${t => liveApi.sendMessage(roomId, { kind: 'text', text: t }, me)} onSticker=${s => liveApi.sendMessage(roomId, { kind: 'sticker', sticker: s }, me)}
+          onGift=${gift} toggleAnon=${() => setAnon(!anon)}/>`
+      : html`<${Lobby} rooms=${rooms} unread=${unread} anon=${anon} alias=${alias} setAnon=${setAnon} reroll=${reroll} red=${red} setRed=${setRed}
+          onOpen=${enter} onNew=${() => setCreating(true)} onClose=${() => setOpen(false)}/>`}
+    ${creating && html`<${NewRoom} onCancel=${() => setCreating(false)} onCreate=${create}/>`}`;
+}
+render(html`<${LiveApp}/>`, document.getElementById('live'));
+</script>
+
 </body>
 </html>
