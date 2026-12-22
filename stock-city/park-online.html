@@ -2892,7 +2892,8 @@ $('bChat').addEventListener('click', () => {
 });
 // 📺 直播間（獨立模組，見檔案最後）：按鈕開關；打賞從錢包扣
 $('bLive').addEventListener('click', () => window.parkLive?.toggle());
-window.parkWallet = n => { if (st.cash < n) return false; addCash(-n); return true; };
+window.parkNet = NET;   // 直播間用：NET.joined 時走伺服器，否則用假資料
+window.parkWallet = n => { if (st.cash < n) return false; addCash(-n); return true; };   // n 為負數＝退錢
 $('bMore').addEventListener('click', () => {
   const o = $('side').classList.toggle('open'); $('bMore').setAttribute('aria-expanded', o);
   if (o && document.body.classList.contains('coarse')) setChatOpen(chatOpen = false);
@@ -3265,7 +3266,7 @@ function netConnect() {
   NET.sock = sock;
   sock.on('connect', () => { NET.online = true; tryJoin(); });
   sock.on('disconnect', () => {
-    NET.online = NET.joined = false; clearRemotes();
+    NET.online = NET.joined = false; clearRemotes(); document.dispatchEvent(new Event('parknet'));
     if (dodgeState.on) onDodge({ on: false, winners: [] }); if (boxState.on) clearBoxes();
     sys('與伺服器斷線，重新連線中…');
   });
@@ -3306,7 +3307,7 @@ function tryJoin() {
   if (!st.entered || !NET.online || NET.joined) return;
   NET.sock.emit('join', { ...st.avatar }, res => {
     if (!res?.ok) { toast(res?.reason === 'full' ? '伺服器客滿，先用單機模式' : '加入失敗，先用單機模式'); return; }
-    NET.joined = true; NET.id = res.id;
+    NET.joined = true; NET.id = res.id; document.dispatchEvent(new Event('parknet'));
     if (riding || st.rich) setTimeout(sendFlags, 300);
     if (mode === 'sleep') wake();
     clearRemotes(); res.players.forEach(addRemote);
@@ -3532,21 +3533,22 @@ setTimeout(() => { const g = document.getElementById('go'); if (g && g.disabled)
   #live .lv-tags button[aria-pressed=true] { background:var(--lv-ink); color:var(--lv-yel); }
   #live .lv-acts { display:flex; gap:8px; justify-content:flex-end; }
   #live .lv-err { color:#b3261e; font-size:12px; min-height:1em; }
+  #live .lv-toast { position:absolute; left:50%; top:96px; transform:translateX(-50%); z-index:6; padding:6px 14px; background:#b3261e; color:#fff; font-weight:800; font-size:13px; border:2px solid var(--lv-ink); border-radius:8px; box-shadow:3px 3px 0 var(--lv-ink); white-space:nowrap; animation:lvUp .2s; }
 </style>
 <div id="live" role="dialog" aria-label="大公園直播間" aria-hidden="true"></div>
 <script type="module">
 import { html, render, useState, useEffect, useRef, useMemo } from 'htm/preact';
 
 /* =====================================================================
- * 後端接口（目前是假資料 Mock，畫面只透過 liveApi 拿資料）
+ * 後端接口（畫面只透過 liveApi 拿資料）
  * ---------------------------------------------------------------------
- * 之後接 Socket.io：只要把下面 createMockApi() 換成 createSocketApi(socket)，
- * 畫面元件一行都不用改。事件約定：
+ * 連上伺服器（parkNet.joined）時走 createSocketApi()，單機模式走 createMockApi() 假資料，
+ * 兩個實作方法名稱一樣，畫面元件不用管是哪一個。伺服器端在 server.js「📺 直播間」。事件約定：
  *
  *  前端 → 伺服器（emit，第三個參數是 ack 回呼）
  *   'list_rooms'    {}                                   ack(rooms[])
  *   'create_room'   { title, intro, tag }                ack({ ok, room } | { ok:false, error })
- *   'join_room'     { roomId, alias|null }               ack({ ok, room, history: msg[] })
+ *   'join_room'     { roomId, anon, alias }              ack({ ok, room, history: msg[] })
  *   'leave_room'    { roomId }
  *   'send_message'  { roomId, kind:'text'|'sticker', text?, sticker? }
  *   'send_gift'     { roomId, gift }                     ack({ ok } | { ok:false, error:'錢不夠' })
@@ -3649,7 +3651,37 @@ function createMockApi() {
     },
   };
 }
-const liveApi = createMockApi();
+/* ---------- 伺服器版（Socket.io） ---------- */
+function createSocketApi() {
+  const subs = {}, fire = (ev, d) => (subs[ev] || []).forEach(f => f(d));
+  let wired = null;
+  const sock = () => window.parkNet?.sock;
+  const wire = () => { const s = sock(); if (!s || wired === s) return; wired = s; ['room_list', 'room_message', 'room_gift', 'room_count'].forEach(ev => s.on(ev, d => fire(ev, d))); };
+  const call = (ev, d) => new Promise(res => {
+    wire(); const s = sock(); if (!s) return res({ ok: false, error: '沒有連線' });
+    const t = setTimeout(() => res({ ok: false, error: '伺服器沒回應' }), 6000);
+    s.emit(ev, d, r => { clearTimeout(t); res(r ?? { ok: false }); });
+  });
+  const who = me => ({ anon: me.anon, alias: me.anon ? me.name : null });
+  return {
+    on(ev, f) { wire(); (subs[ev] ||= []).push(f); return () => { subs[ev] = subs[ev].filter(x => x !== f); }; },
+    listRooms: async () => (await call('list_rooms', {})).rooms ?? [],
+    createRoom: (d, me) => call('create_room', { ...d, ...who(me) }),
+    joinRoom: (roomId, me) => call('join_room', { roomId, ...who(me) }),
+    leaveRoom(roomId) { wire(); sock()?.emit('leave_room', { roomId }); },
+    sendMessage(roomId, body, me) { wire(); sock()?.emit('send_message', { roomId, ...body, ...who(me) }); },
+    sendGift: (roomId, gift, me) => call('send_gift', { roomId, gift, ...who(me) }),
+  };
+}
+const mockApi = createMockApi(), sockApi = createSocketApi();
+const isOnline = () => !!window.parkNet?.joined;
+const pickApi = () => (isOnline() ? sockApi : mockApi);
+/** 對畫面只有一個 liveApi：連線時走伺服器，單機時走假資料；事件也只轉發目前那一邊的 */
+const liveApi = {
+  on(ev, f) { const a = mockApi.on(ev, d => !isOnline() && f(d)), b = sockApi.on(ev, d => isOnline() && f(d)); return () => { a(); b(); }; },
+  listRooms: (...x) => pickApi().listRooms(...x), createRoom: (...x) => pickApi().createRoom(...x), joinRoom: (...x) => pickApi().joinRoom(...x),
+  leaveRoom: (...x) => pickApi().leaveRoom(...x), sendMessage: (...x) => pickApi().sendMessage(...x), sendGift: (...x) => pickApi().sendGift(...x),
+};
 
 /* ---------- 遊戲那邊的身分、錢包（直播間不直接碰遊戲變數，只走這兩個小接口） ---------- */
 const gameName = () => document.getElementById('sbName')?.textContent?.trim() || '少年股神';
@@ -3658,9 +3690,9 @@ const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('l
 
 function Switch({ on, onClick, children }) { return html`<button type="button" class="lv-sw" role="switch" aria-checked=${on} onClick=${onClick}><i></i>${children}</button>`; }
 
-function Lobby({ rooms, unread, anon, alias, setAnon, reroll, red, setRed, onOpen, onNew, onClose }) {
+function Lobby({ online, rooms, unread, anon, alias, setAnon, reroll, red, setRed, onOpen, onNew, onClose }) {
   return html`<div class="lv-pane lv-in-l">
-    <div class="lv-hd"><h2>📺 大公園直播間<small>${rooms.length} 間開播中 · ${rooms.reduce((a, r) => a + r.count, 0)} 人在線</small></h2>
+    <div class="lv-hd"><h2>📺 大公園直播間<small>${online ? `${rooms.length} 間開播中 · ${rooms.reduce((a, r) => a + r.count, 0)} 人在線` : '單機示範（假資料）· 連上伺服器就是真人'}</small></h2>
       <button class="lv-ib" onClick=${onClose} aria-label="關閉直播間">✕</button></div>
     <div class="lv-mq"><span>📢 歡迎進入直播間，投資有賺有賠，吵架請移駕競技場　　📢 報明牌不負責，賠錢請自己去公園睡　　📢 打賞會從遊戲錢包扣</span></div>
     <div class="lv-bar">
@@ -3683,13 +3715,14 @@ function Msg({ m, me, count }) {
   if (m.kind === 'system') return html`<div class="lv-sys">${m.text}</div>`;
   if (m.kind === 'gift') { const g = giftOf(m.gift); return html`<div class="lv-gline">✨ ${m.name} 送給房主 ${m.to} ${g.unit} ${g.e}【${g.n}】</div>`; }
   const mine = m.uid === me.uid, read = Math.max(1, Math.min(count - 1, 3 + (m.id.length * 7 + m.t) % 40));
+  const av = m.avatar ?? (m.anon ? '🥬' : avOf(m.name)), col = m.color ?? (m.anon ? '#9fd18b' : colorOf(m.name));
   return html`<div class=${'lv-msg' + (mine ? ' me' : '')}>
-    ${!mine && html`<span class="lv-av" style=${{ background: m.color }}>${m.avatar}</span>`}
+    ${!mine && html`<span class="lv-av" style=${{ background: col }}>${av}</span>`}
     <div class="lv-col">
-      ${!mine && html`<div class="lv-nm">${m.name}${m.anon ? html` <em>（匿名）</em>` : ''}</div>`}
+      ${!mine && html`<div class="lv-nm">${m.name}${m.anon ? html` <em>（匿名）</em>` : ''}${m.bot ? html` <em>（NPC）</em>` : ''}</div>`}
       <div class="lv-row">
         ${m.kind === 'sticker' ? html`<div class="lv-stk"><b>${stickerOf(m.sticker).e}</b><span>${stickerOf(m.sticker).t}</span></div>` : html`<div class="lv-bub">${m.text}</div>`}
-        <div class="lv-meta">${mine ? html`已讀 ${read}<br/>` : ''}${hhmm(m.t)}</div>
+        <div class="lv-meta">${mine && count > 1 ? html`已讀 ${read}<br/>` : ''}${hhmm(m.t)}</div>
       </div>
     </div>
   </div>`;
@@ -3735,7 +3768,7 @@ function Room({ room, msgs, me, banners, rain, onBack, onClose, onSend, onSticke
 
 function NewRoom({ onCancel, onCreate }) {
   const [title, setTitle] = useState(''), [intro, setIntro] = useState(''), [tag, setTag] = useState('#純喇賽'), [err, setErr] = useState('');
-  const go = e => { e.preventDefault(); if (title.trim().length < 2) return setErr('房間主題至少 2 個字'); onCreate({ title: title.trim().slice(0, 18), intro: intro.trim().slice(0, 30) || '房主很懶，什麼都沒寫', tag }); };
+  const go = async e => { e.preventDefault(); if (title.trim().length < 2) return setErr('房間主題至少 2 個字'); const bad = await onCreate({ title: title.trim().slice(0, 18), intro: intro.trim().slice(0, 30) || '房主很懶，什麼都沒寫', tag }); if (bad) setErr(bad); };
   return html`<div class="lv-mask" onClick=${e => e.target === e.currentTarget && onCancel()}>
     <div class="lv-dlg" role="dialog" aria-label="開設新聊天室"><h3>＋ 開設新聊天室</h3>
       <form onSubmit=${go}>
@@ -3761,7 +3794,9 @@ function LiveApp() {
   const reroll = () => { const a = anonName(); setAlias(a); store.set('alias', a); };
   useEffect(() => store.set('alias', alias), []);
   const name = anon ? alias : gameName();
-  const me = useMemo(() => ({ uid: 'me', name, anon, avatar: anon ? '🥬' : '😎', color: anon ? '#9fd18b' : colorOf(name) }), [name, anon]);
+  const [online, setOnline] = useState(isOnline()), [err, setErr] = useState('');
+  const me = useMemo(() => ({ uid: online ? window.parkNet.id : 'me', name, anon, avatar: anon ? '🥬' : '😎', color: anon ? '#9fd18b' : colorOf(name) }), [name, anon, online]);
+  const flash = t => { setErr(t); setTimeout(() => setErr(e => (e === t ? '' : e)), 3500); };
 
   useEffect(() => {
     liveApi.listRooms().then(setRooms);
@@ -3782,10 +3817,14 @@ function LiveApp() {
         setRain(r => [...r, ...drops]); setTimeout(() => setRain(r => r.filter(x => !drops.includes(x))), 3400);
       }),
     ];
+    // 連上／斷線：換資料來源，回大廳重抓房間
+    const onNet = () => { const o = isOnline(); setOnline(o); setView('lobby'); setRoomId(null); setMsgs([]); setUnread({}); liveApi.listRooms().then(setRooms); };
+    document.addEventListener('parknet', onNet); offs.push(() => document.removeEventListener('parknet', onNet));
     // 遊戲那邊呼叫：window.parkLive.open() / close() / toggle()
     window.parkLive = { open: () => setOpen(true), close: () => setOpen(false), toggle: () => setOpen(o => !o), get isOpen() { return cur.current.open; } };
     return () => offs.forEach(f => f());
   }, []);
+  useEffect(() => { if (open && view === 'lobby') liveApi.listRooms().then(setRooms); }, [open]);
   useEffect(() => { const el = document.getElementById('live'); el.classList.toggle('open', open); el.classList.toggle('red', red); el.setAttribute('aria-hidden', String(!open)); if (!open) document.activeElement?.closest?.('#live') && document.activeElement.blur(); document.dispatchEvent(new CustomEvent('parklive', { detail: { open } })); }, [open, red]);
   useEffect(() => {
     if (!open) return;
@@ -3794,14 +3833,15 @@ function LiveApp() {
   }, [open, creating, view]);
 
   async function enter(id) {
-    const res = await liveApi.joinRoom(id, me); if (!res.ok) return;
+    const res = await liveApi.joinRoom(id, me); if (!res.ok) { flash(res.error ?? '進不去'); liveApi.listRooms().then(setRooms); return; }
     setRoomId(id); setMsgs(res.history); setUnread(u => ({ ...u, [id]: 0 })); setView('room'); setBanners([]); setRain([]);
   }
   function back() { if (roomId) liveApi.leaveRoom(roomId); setView('lobby'); setRoomId(null); setMsgs([]); setBanners([]); setRain([]); }
-  async function create(d) { const res = await liveApi.createRoom(d, me); setCreating(false); if (res.ok) enter(res.room.id); }
+  async function create(d) { const res = await liveApi.createRoom(d, me); if (!res.ok) return res.error ?? '開房失敗'; setCreating(false); setRooms(rs => rs.some(r => r.id === res.room.id) ? rs : [res.room, ...rs]); enter(res.room.id); }
   async function gift(id) {
     const g = giftOf(id); if (!spend(g.price)) { liveApi.sendMessage(roomId, { kind: 'text', text: `（想送${g.n}但錢包不夠 ${g.price} 元…）` }, me); return; }
-    await liveApi.sendGift(roomId, id, me);
+    const res = await liveApi.sendGift(roomId, id, me);
+    if (!res.ok) { window.parkWallet?.(-g.price); flash(res.error ?? '打賞失敗，錢退回錢包'); }
   }
   const room = rooms.find(r => r.id === roomId);
   return html`
@@ -3809,9 +3849,10 @@ function LiveApp() {
       ? html`<${Room} room=${room} msgs=${msgs} me=${me} banners=${banners} rain=${rain} onBack=${back} onClose=${() => setOpen(false)}
           onSend=${t => liveApi.sendMessage(roomId, { kind: 'text', text: t }, me)} onSticker=${s => liveApi.sendMessage(roomId, { kind: 'sticker', sticker: s }, me)}
           onGift=${gift} toggleAnon=${() => setAnon(!anon)}/>`
-      : html`<${Lobby} rooms=${rooms} unread=${unread} anon=${anon} alias=${alias} setAnon=${setAnon} reroll=${reroll} red=${red} setRed=${setRed}
+      : html`<${Lobby} online=${online} rooms=${rooms} unread=${unread} anon=${anon} alias=${alias} setAnon=${setAnon} reroll=${reroll} red=${red} setRed=${setRed}
           onOpen=${enter} onNew=${() => setCreating(true)} onClose=${() => setOpen(false)}/>`}
-    ${creating && html`<${NewRoom} onCancel=${() => setCreating(false)} onCreate=${create}/>`}`;
+    ${creating && html`<${NewRoom} onCancel=${() => setCreating(false)} onCreate=${create}/>`}
+    ${err && html`<div class="lv-toast" role="status">${err}</div>`}`;
 }
 render(html`<${LiveApp}/>`, document.getElementById('live'));
 </script>

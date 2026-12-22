@@ -290,7 +290,58 @@ io.on('connection', sock => {
     if (d?.act === 'leave') fistLeave(p.id);
   });
 
+  // ===== 📺 直播間（前端 liveApi 的 socket 版對應這幾個事件） =====
+  let liveRoom = null, lastLiveMsg = 0, lastGift = 0, lastCreate = 0;
+  const liveWho = d => {                       // 發言身分：本名，或韭菜模式的匿名稱號（必須長得像「…… #87」，避免冒充別人）
+    const alias = clean(d?.alias, 24);
+    return d?.anon && /^\S{2,20} #\d{2}$/.test(alias) ? { name: alias, anon: true } : { name: p.name, anon: false };
+  };
+  const liveLeave = () => {
+    const r = liveRooms.get(liveRoom); liveRoom = null; if (!r) return;
+    r.members.delete(sock.id); sock.leave('live:' + r.id); if (!r.members.size) r.emptyAt = Date.now();
+    io.emit('room_count', { roomId: r.id, count: r.members.size });
+  };
+  sock.on('list_rooms', (d, ack) => typeof ack === 'function' && ack({ ok: true, rooms: liveList() }));
+  sock.on('create_room', (d, ack) => {
+    const done = typeof ack === 'function' ? ack : () => {};
+    if (!p) return done({ ok: false, error: '請先進入遊戲' });
+    if (Date.now() - lastCreate < 30_000) return done({ ok: false, error: '開房太快了，等 30 秒' });
+    if ([...liveRooms.values()].some(r => r.hostId === sock.id)) return done({ ok: false, error: '你已經開了一間，一人一間' });
+    if (liveRooms.size >= 24) return done({ ok: false, error: '房間滿了，先去別間聊' });
+    const title = clean(d?.title, 18); if (title.length < 2) return done({ ok: false, error: '房間主題至少 2 個字' });
+    const tag = oneOf(LIVE_TAGS, d?.tag, '#純喇賽'), who = liveWho(d); lastCreate = Date.now();
+    const r = { id: 'u' + (++liveSeq), icon: LIVE_ICON[tag], title, intro: clean(d?.intro, 30) || '房主很懶，什麼都沒寫', tag, host: who.name, hostId: sock.id, members: new Set(), hist: [], last: null, emptyAt: Date.now() };
+    liveRooms.set(r.id, r); livePush(r, { kind: 'system', text: `${who.name} 開了直播間「${title}」` });
+    io.emit('room_list', liveList()); done({ ok: true, room: liveRoomPub(r) });
+  });
+  sock.on('join_room', (d, ack) => {
+    const done = typeof ack === 'function' ? ack : () => {};
+    const r = liveRooms.get(d?.roomId); if (!p || !r) return done({ ok: false, error: '房間不見了' });
+    if (liveRoom !== r.id) { liveLeave(); liveRoom = r.id; r.members.add(sock.id); sock.join('live:' + r.id); io.emit('room_count', { roomId: r.id, count: r.members.size }); }
+    done({ ok: true, room: liveRoomPub(r), history: r.hist.slice(-80) });
+    livePush(r, { kind: 'system', text: `${liveWho(d).name} 進入直播間` }, false);
+  });
+  sock.on('leave_room', () => liveLeave());
+  sock.on('send_message', d => {
+    const r = liveRooms.get(d?.roomId); if (!p || !r || liveRoom !== r.id) return;
+    const now = Date.now(); if (now - lastLiveMsg < 700) return; lastLiveMsg = now;
+    const who = liveWho(d);
+    if (d?.kind === 'sticker') { if (!LIVE_STICKERS.includes(d.sticker)) return; livePush(r, { kind: 'sticker', uid: sock.id, ...who, sticker: d.sticker }); return; }
+    const text = clean(d?.text, 120); if (!text) return;
+    livePush(r, { kind: 'text', uid: sock.id, ...who, text });
+  });
+  sock.on('send_gift', (d, ack) => {
+    const done = typeof ack === 'function' ? ack : () => {};
+    const r = liveRooms.get(d?.roomId); if (!p || !r || liveRoom !== r.id || !LIVE_GIFTS.includes(d?.gift)) return done({ ok: false });
+    const now = Date.now(); if (now - lastGift < 2500) return done({ ok: false, error: '慢一點，錢包在冒煙' }); lastGift = now;
+    const who = liveWho(d);
+    livePush(r, { kind: 'gift', uid: sock.id, ...who, gift: d.gift, to: r.host });
+    io.to('live:' + r.id).emit('room_gift', { roomId: r.id, from: who.name, gift: d.gift, to: r.host });
+    done({ ok: true });
+  });
+
   sock.on('disconnect', () => {
+    liveLeave();
     if (!p) return;
     fistLeave(p.id);
     if (evt?.kind === 'box') { const j = evt.boxes.findIndex(b => b.owner === p.id); if (j >= 0) freeBox(evt, j); }
@@ -438,6 +489,47 @@ setInterval(() => {
   }
   if (Date.now() > nextEvt) startEvent(evtSeq % 2 ? 'box' : 'dodge');
 }, 10_000);
+
+/* ---------- 📺 直播間：房間清單、訊息歷史（只存在記憶體，重啟就清空） ---------- */
+const LIVE_TAGS = ['#取暖', '#報明牌', '#炫耀', '#純喇賽'];
+const LIVE_ICON = { '#取暖': '🥲', '#報明牌': '🔮', '#炫耀': '🏎️', '#純喇賽': '🍻' };
+const LIVE_STICKERS = ['up', 'park', 'clown', 'chair', 'leek', 'pray', 'grad', 'money'];
+const LIVE_GIFTS = ['sausage', 'box', 'beer', 'garlic'];
+const LIVE_LINES = {
+  '#報明牌': ['明天開盤直接噴', '我老師說這支要上千', '量縮價穩，準備發動', '主力在吃貨啦看不出來嗎', '外資今天又倒貨…', '站上月線就是多頭'],
+  '#取暖': ['買在最高點的請舉手 🙋', '我已經住套房三年了', '帳面 -45%，心如止水', '今晚公園長椅還有位子嗎', '停損？那是什麼可以吃嗎', '抱著抱著就會回來的吧…'],
+  '#炫耀': ['今天當沖賺一台 PS5', '對帳單貼不上來啦 反正很紅', '超跑停在大樓樓下，自己去看', '雞排我請，一人一塊', '這週 +38%，就這樣'],
+  '#純喇賽': ['公園那個香腸伯又出老千', '有人要去釣蝦嗎', '外資大戶又在丟綠棒了快跑', '划酒拳輸了現在天旋地轉', '剛搶到豪宅紙箱，今晚好眠'],
+};
+const liveRooms = new Map(); let liveSeq = 0, liveMsgSeq = 0;
+[['台積電信徒禱告會', '千金股不是夢，跌了就加碼', '#報明牌', '台積電少年'], ['長榮套牢取暖區', '買在 230 的請舉手，互相取暖', '#取暖', '套牢阿伯'],
+ ['今天又賺一台超跑', '不服來辯，對帳單在這', '#炫耀', '當沖小妹'], ['收盤後公園喇賽', '聊股票以外的事，禁止報明牌', '#純喇賽', '韭菜王']]
+  .forEach(([title, intro, tag, host]) => {
+    const r = { id: 'r' + (++liveSeq), icon: LIVE_ICON[tag], title, intro, tag, host, hostId: null, fixed: true, members: new Set(), hist: [], last: null };
+    liveRooms.set(r.id, r); livePush(r, { kind: 'system', text: `${host} 開了直播間「${title}」` }, false);
+    for (let i = 0; i < 4; i++) livePush(r, liveBotMsg(r), false);
+  });
+function liveRoomPub(r) { return { id: r.id, icon: r.icon, title: r.title, intro: r.intro, tag: r.tag, host: r.host, count: r.members.size, last: r.last }; }
+function liveList() { return [...liveRooms.values()].sort((a, b) => (b.last?.t ?? 0) - (a.last?.t ?? 0)).map(liveRoomPub); }
+function livePush(r, m, broadcast = true) {
+  m = { id: 'm' + (++liveMsgSeq), t: Date.now(), ...m };
+  if (m.kind !== 'system' || broadcast) { r.hist.push(m); if (r.hist.length > 100) r.hist.shift(); }
+  if (m.kind !== 'system') r.last = m;
+  if (broadcast || m.kind === 'system') io?.emit?.('room_message', { roomId: r.id, msg: m });
+  return m;
+}
+function liveBotMsg(r) {
+  const name = pick(BOT_NAMES), x = Math.random();
+  if (x < 0.15) return { kind: 'sticker', uid: 'bot:' + name, name, bot: true, sticker: pick(LIVE_STICKERS) };
+  return { kind: 'text', uid: 'bot:' + name, name, bot: true, text: pick(LIVE_LINES[r.tag]) };
+}
+// 有人在的預設房間，NPC 偶爾講話；玩家開的房間空了 3 分鐘就收掉
+setInterval(() => {
+  for (const r of liveRooms.values()) {
+    if (r.fixed && r.members.size && Math.random() < 0.5) livePush(r, liveBotMsg(r));
+    if (!r.fixed && !r.members.size && Date.now() - r.emptyAt > 180_000) { liveRooms.delete(r.id); io.emit('room_list', liveList()); }
+  }
+}, 20_000);
 
 /* ---------- 每 0.1 秒廣播所有人位置 ---------- */
 setInterval(() => {
