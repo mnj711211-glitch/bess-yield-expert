@@ -2340,67 +2340,173 @@ const sausageGame = {
 };
 
 /* ---------- 🙏 韭菜公廟擲筊：選一檔股票問會不會漲 ---------- */
+const grad = (x, a, b, ...c) => { const g = x.createLinearGradient(...a, ...b); c.forEach((k, i) => g.addColorStop(i / (c.length - 1), k)); return g; };
+Object.assign(gs, {
+  clack(v = 1) { gTone(1250, 0.05, { type: 'square', vol: 0.07 * v, to: 760 }); gTone(520, 0.09, { type: 'triangle', vol: 0.2 * v, to: 300 }); gNoise(0.05, { f: 2600, q: 2, vol: 0.16 * v }); },
+  bell() { [523, 1046, 1571, 2217].forEach((f, i) => gTone(f, 2.2 - i * 0.4, { type: 'sine', vol: 0.12 / (i + 1) })); },
+  haha() { [0, 0.15, 0.3, 0.45, 0.62, 0.79].forEach((a, i) => gTone(i % 2 ? 300 : 370, 0.12, { type: 'sawtooth', vol: 0.05, to: i % 2 ? 230 : 280, at: a })); },
+  bolt() { gNoise(0.12, { f: 5000, to: 900, vol: 0.4 }); gNoise(1.3, { f: 420, to: 50, vol: 0.5, type: 'lowpass', at: 0.05 }); },
+  doom() { [110, 116.5].forEach(f => gTone(f, 1.2, { type: 'sawtooth', vol: 0.07, to: f * 0.7 })); },
+  gulp() { [0, 0.22, 0.44, 0.66].forEach(a => gTone(170, 0.13, { type: 'sine', vol: 0.22, to: 330, at: a })); },
+  slam() { gTone(120, 0.16, { type: 'sine', vol: 0.35, to: 48 }); gNoise(0.09, { f: 900, vol: 0.22 }); [0.02, 0.07].forEach(a => gTone(2300, 0.09, { type: 'sine', vol: 0.03, at: a })); },
+  beat(i) { gTone([392, 440, 587][i], 0.12, { type: 'square', vol: 0.05 }); gNoise(0.05, { f: 1800, vol: 0.08 }); },
+});
+/** 筊杯立體模型：月牙形，一面平、一面凸。畫的時候算每一片的方向與光影 */
+const CUP = (() => {
+  const U = 14, V = 6, f = [], P = (u, s, top) => {                      // u 沿著月牙、s 橫切 -1~1
+    const a = Math.PI * (0.1 + 0.8 * u), w = 19 * Math.pow(Math.sin(Math.PI * clamp(u, 0.02, 0.98)), 0.62), r = 50 + s * w;
+    return [-Math.cos(a) * r * 1.12, top ? 23 * Math.pow(Math.sin(Math.PI * clamp(u, 0.02, 0.98)), 0.7) * Math.sqrt(Math.max(0, 1 - s * s)) : 0, -Math.sin(a) * r * 0.86 + 34];
+  };
+  for (let i = 0; i < U; i++) {
+    const a = i / U, b = (i + 1) / U; f.push({ p: [P(a, -1), P(b, -1), P(b, 1), P(a, 1)], flat: true });
+    for (let j = 0; j < V; j++) { const s = Math.sin((j / V - 0.5) * Math.PI), t = Math.sin(((j + 1) / V - 0.5) * Math.PI); f.push({ p: [P(a, s, 1), P(a, t, 1), P(b, t, 1), P(b, s, 1)], flat: false }); }
+  }
+  for (const q of f) { const [A, B, , D] = q.p, u = B.map((v, i) => v - A[i]), w = D.map((v, i) => v - A[i]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...n) || 1; q.n = n.map(v => v / l); if (q.flat ? q.n[1] > 0 : q.n[1] < 0) q.n = q.n.map(v => -v); }
+  return f;
+})();
+/** (X, Y) 地面位置、h 離地高度、rx 翻滾角（0＝凸面朝上、π＝平面朝上）、ry 水平轉、rz 搖晃 */
+function drawCup(X, Y, h, rx, ry, rz, k = 1) {
+  const x = mctx, cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz), up = 23 * Math.max(0, -cx) + 12 * Math.abs(sx);
+  const R = ([a, b, c]) => { let q = b * cx - c * sx, r = b * sx + c * cx, p = a * cz - q * sz; q = a * sz + q * cz; return [p * cy + r * sy, q, -p * sy + r * cy]; };
+  const s = Math.max(0.25, 1 - h / 420); x.save(); x.translate(X + 6, Y + 6); x.scale(1, 0.5); x.globalAlpha = 0.5 * s; const g = x.createRadialGradient(0, 0, 8, 0, 0, 84 * k * (1.25 - s * 0.25)); g.addColorStop(0, '#000'); g.addColorStop(0.55, 'rgba(0,0,0,.7)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(-120, -120, 240, 240); x.restore();
+  const list = [];
+  for (const q of CUP) { const n = R(q.n); if (n[1] * 0.77 + n[2] * 0.64 <= 0.01) continue; const p = q.p.map(R); let d = 0; const o = p.map(([a, b, c]) => { d += b * 0.77 + c * 0.64; return [X + a * k, Y - (b + up) * 0.64 * k + c * 0.77 * k - h]; }); list.push([d, o, n, q.flat]); }
+  list.sort((a, b) => a[0] - b[0]); x.lineJoin = 'round'; x.lineWidth = 1;
+  for (const [, o, n, flat] of list) {
+    const l = clamp(0.42 + 0.62 * (n[0] * -0.35 + n[1] * 0.8 + n[2] * 0.48), 0.2, 1.05), sp = flat ? 0 : Math.pow(Math.max(0, n[0] * -0.25 + n[1] * 0.86 + n[2] * 0.44), 22) * 150, c = flat ? [236, 132, 104] : [196, 24, 28];
+    x.fillStyle = x.strokeStyle = `rgb(${c.map(v => Math.min(255, v * l + sp) | 0)})`; x.beginPath(); o.forEach((p, i) => i ? x.lineTo(...p) : x.moveTo(...p)); x.closePath(); x.fill(); x.stroke();
+  }
+}
+let TB = null;
+function bakeTemple() {
+  const gold = (x, y0, y1) => grad(x, [0, y0], [0, y1], '#fff0a0', '#f2b822', '#9a5a08');
+  const cloud = (x, X, Y, k) => { x.lineWidth = 3 * k; for (const [a, b, r] of [[0, 0, 11], [-15, 6, 8], [15, 6, 8]]) { x.beginPath(); x.arc(X + a * k, Y + b * k, r * k, 2.6, 7.6); x.stroke(); x.beginPath(); x.arc(X + a * k, Y + b * k, r * 0.45 * k, 3.4, 8); x.stroke(); } };
+  return {
+    bg: sprite(MW, MH, 0, 0, x => {
+      x.fillStyle = grad(x, [0, 0], [0, 300], '#4a0808', '#8e1512', '#5c0b0b'); x.fillRect(0, 0, MW, 304);
+      x.strokeStyle = 'rgba(255,190,60,.13)'; for (let i = 0; i < 9; i++) for (let j = 0; j < 4; j++) cloud(x, 40 + i * 80 + (j % 2) * 40, 60 + j * 62, 0.8);          // 牆面雲紋
+      x.fillStyle = '#2a0505'; x.beginPath(); x.moveTo(222, 232); x.lineTo(222, 120); x.quadraticCurveTo(222, 30, 360, 22); x.quadraticCurveTo(498, 30, 498, 120); x.lineTo(498, 232); x.fill();   // 神龕
+      const g = x.createRadialGradient(360, 130, 10, 360, 130, 150); g.addColorStop(0, 'rgba(255,180,50,.75)'); g.addColorStop(1, 'rgba(255,120,20,0)'); x.fillStyle = g; x.fillRect(222, 20, 276, 212);
+      x.lineWidth = 11; x.strokeStyle = gold(x, 20, 232); x.beginPath(); x.moveTo(222, 232); x.lineTo(222, 120); x.quadraticCurveTo(222, 30, 360, 22); x.quadraticCurveTo(498, 30, 498, 120); x.lineTo(498, 232); x.stroke(); x.lineWidth = 2; x.strokeStyle = '#7a3a04'; x.stroke();
+      for (const s of [-1, 1]) { x.save(); x.translate(360, 0); x.scale(s, 1); x.strokeStyle = '#ffd860'; cloud(x, 118, 52, 1.1); cloud(x, 152, 112, 0.8); x.restore(); }
+      for (const X of [150, 570]) {                                           // 龍柱
+        x.fillStyle = grad(x, [X - 27, 0], [X + 27, 0], '#5c0a08', '#d8372b', '#f0644e', '#a81c14', '#4a0705'); x.fillRect(X - 25, 0, 50, 300); x.save(); x.beginPath(); x.rect(X - 25, 0, 50, 300); x.clip(); x.lineCap = 'round';
+        for (const [w, c] of [[15, '#7a3a04'], [11, '#f2b822'], [4, '#ffe88a']]) { x.lineWidth = w; x.strokeStyle = c; x.beginPath(); for (let y = -10; y < 310; y += 4) x.lineTo(X + Math.sin(y * 0.052 + (X > 360 ? 3 : 0)) * 28, y); x.stroke(); } x.restore(); x.fillStyle = gold(x, 276, 304); x.fillRect(X - 32, 278, 64, 24);
+      }
+      const verse = (s, X) => { x.fillStyle = '#7a3a04'; x.fillRect(X - 23, 50, 46, 202); x.fillStyle = grad(x, [0, 52], [0, 250], '#c62018', '#8a100c'); x.fillRect(X - 20, 53, 40, 196); x.fillStyle = '#ffe07a'; x.font = `900 24px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; [...s].forEach((c, i) => x.fillText(c, X, 70 + i * 27)); };
+      verse('心誠買啥都會漲', 668); verse('手癢賣掉就噴出', 52);
+      x.fillStyle = '#7a3a04'; x.beginPath(); x.roundRect(272, 1, 176, 40, 5); x.fill(); x.fillStyle = '#17120c'; x.fillRect(277, 5, 166, 31); x.fillStyle = '#ffd84a'; x.font = `900 24px ${FONT}`; x.fillText('有 求 必 套', 360, 22);
+      x.fillStyle = grad(x, [0, 300], [0, MH], '#3a1408', '#7c3820', '#94482a'); x.fillRect(0, 300, MW, 140);                      // 紅磚地
+      x.strokeStyle = 'rgba(30,8,0,.55)'; x.lineWidth = 2; for (const y of [318, 343, 377, 420]) { x.beginPath(); x.moveTo(0, y); x.lineTo(MW, y); x.stroke(); } for (let i = -9; i <= 9; i++) { x.beginPath(); x.moveTo(360 + i * 52, 300); x.lineTo(360 + i * 104, MH); x.stroke(); }
+      const L = x.createRadialGradient(360, 390, 20, 360, 390, 330); L.addColorStop(0, 'rgba(255,190,90,.4)'); L.addColorStop(1, 'rgba(255,150,60,0)'); x.fillStyle = L; x.fillRect(0, 300, MW, 140);
+      x.fillStyle = grad(x, [0, 212], [0, 226], '#a85a24', '#5a2a0c'); x.fillRect(184, 214, 352, 14);                              // 供桌＋繡花桌裙
+      x.fillStyle = grad(x, [0, 226], [0, 304], '#e0261c', '#8c0e0a'); x.fillRect(194, 228, 332, 76); x.fillStyle = gold(x, 228, 304); x.fillRect(194, 228, 332, 5); for (let i = 0; i < 26; i++) x.fillRect(196 + i * 12.8, 294, 7, 10 + (i % 2) * 5); x.strokeStyle = 'rgba(255,216,96,.55)'; cloud(x, 222, 256, 1); cloud(x, 498, 256, 1);
+      const fruit = (X, c) => { x.fillStyle = '#e9e4d6'; x.beginPath(); x.ellipse(X, 212, 30, 6, 0, 0, 7); x.fill(); for (const [a, b] of [[-15, -8], [0, -8], [15, -8], [-7, -21], [8, -21], [0, -33]]) { const q = x.createRadialGradient(X + a - 3, 208 + b - 4, 1, X + a, 208 + b, 10); q.addColorStop(0, '#fff2c0'); q.addColorStop(0.35, c); q.addColorStop(1, '#a04008'); x.fillStyle = q; x.beginPath(); x.arc(X + a, 206 + b, 9, 0, 7); x.fill(); } };
+      fruit(464, '#ff9a1f');
+      x.fillStyle = '#fafafa'; x.fillRect(236, 178, 40, 36); x.fillStyle = '#2e9e4a'; x.fillRect(236, 186, 40, 20); x.fillStyle = '#fff'; x.font = `900 13px ${FONT}`; x.fillText('乖乖', 256, 196);   // 供品：綠色乖乖
+      for (const X of [204, 516]) { x.fillStyle = gold(x, 196, 214); x.fillRect(X - 11, 206, 22, 8); x.fillStyle = grad(x, [X - 7, 0], [X + 7, 0], '#8e0f0a', '#ff5a46', '#a5150e'); x.fillRect(X - 7, 162, 14, 45); }
+    }),
+    god: sprite(200, 220, 100, 200, x => {                                       // 韭菜公金身（臉另外畫，才有表情）
+      x.fillStyle = grad(x, [0, -150], [0, 0], '#ffe680', '#f0ae1c', '#a8660a'); x.beginPath(); x.moveTo(-34, -92); x.quadraticCurveTo(-86, -70, -88, 0); x.lineTo(88, 0); x.quadraticCurveTo(86, -70, 34, -92); x.fill();
+      x.strokeStyle = '#8a4a06'; x.lineWidth = 2.5; x.stroke(); x.fillStyle = '#c4201a'; x.beginPath(); x.moveTo(-15, -92); x.lineTo(15, -92); x.lineTo(20, 0); x.lineTo(-20, 0); x.fill(); x.fillStyle = '#1f8f43'; x.fillRect(-52, -40, 104, 13); x.fillStyle = '#ffe680'; x.beginPath(); x.arc(0, -34, 11, 0, 7); x.fill(); x.fillStyle = '#a01010'; x.font = `900 14px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('漲', 0, -33);
+      x.strokeStyle = 'rgba(130,70,0,.5)'; for (const s of [-1, 1]) { x.beginPath(); x.moveTo(s * 40, -78); x.quadraticCurveTo(s * 62, -40, s * 50, -2); x.stroke(); }
+      x.lineCap = 'round'; for (const [w, d] of [[11, '#0f5a26'], [7, '#43c25a'], [2, '#c4f5a8']]) { x.lineWidth = w; x.strokeStyle = d; for (let i = -3; i <= 3; i++) { x.beginPath(); x.moveTo(i * 6, -140); x.quadraticCurveTo(i * 9, -170, i * 17, -190 + Math.abs(i) * 7); x.stroke(); } }
+      x.fillStyle = grad(x, [0, -152], [0, -134], '#ffe680', '#c07a0c'); x.beginPath(); x.roundRect(-38, -150, 76, 15, 5); x.fill(); x.stroke();
+    }),
+    puff: sprite(64, 64, 32, 32, x => { const g = x.createRadialGradient(0, 0, 0, 0, 0, 32); g.addColorStop(0, 'rgba(255,240,225,.5)'); g.addColorStop(1, 'rgba(255,240,225,0)'); x.fillStyle = g; x.fillRect(-32, -32, 64, 64); }),
+  };
+}
+/** 角色對話框：左上角 (X, Y)，尾巴朝 dir（-1 左、1 右） */
+function bubble(text, X, Y, dir, t, size = 19) {
+  const x = mctx; x.font = `bold ${size}px ${FONT}`; const cut = text.length > 11 ? Math.ceil(text.length / 2) : 99; let c = cut; if ('，。！？…、'.includes(text[c])) c++;
+  const L = text.includes('|') ? text.split('|') : c < text.length ? [text.slice(0, c), text.slice(c)] : [text], w = Math.max(...L.map(s => x.measureText(s).width)) + 28, h = L.length * (size + 7) + 16, k = popK(t); if (k <= 0) return;
+  x.save(); x.translate(dir < 0 ? X : X + w, Y + h * 0.6); x.scale(k, k); x.translate(dir < 0 ? -X : -(X + w), -(Y + h * 0.6)); x.fillStyle = '#fffdf5'; x.strokeStyle = '#3a1c0c'; x.lineWidth = 3; x.lineJoin = 'round';
+  x.beginPath(); x.roundRect(X, Y, w, h, 13); x.stroke(); const e = dir < 0 ? X : X + w; x.beginPath(); x.moveTo(e, Y + h * 0.45); x.lineTo(e + dir * 18, Y + h * 0.72); x.lineTo(e, Y + h * 0.78); x.stroke(); x.fill(); x.beginPath(); x.roundRect(X, Y, w, h, 13); x.fill();
+  x.fillStyle = '#2a1408'; x.textAlign = 'center'; x.textBaseline = 'middle'; L.forEach((s, i) => x.fillText(s, X + w / 2, Y + 9 + (size + 7) * (i + 0.5))); x.restore();
+}
+const CUP_HIT = [0.74, 0.98, 1.14];                                              // 落地、彈一下、再彈一下的時間點
+function cupHop(t) { if (t <= 0) return 0; if (t < 0.74) { const k = t / 0.74; return 4 * k * (1 - k) * 215; } if (t < 0.98) { const k = (t - 0.74) / 0.24; return 4 * k * (1 - k) * 34; } if (t < 1.14) { const k = (t - 0.98) / 0.16; return 4 * k * (1 - k) * 10; } return 0; }
 const templeGame = {
-  title: '🙏 韭菜公廟 擲筊問明牌', help: '先選一檔股票（1~6 或點按鈕），再按 Space 擲筊，香油錢 10 元。聖杯＝神明加持；笑杯＝被神明吐槽；陰杯＝被雷劈。',
-  start() { this.state = 'pick'; this.code = this.code ?? STOCKS_DATA[0].code; this.res = null; this.paint(); },
+  title: '🙏 韭菜公廟 擲筊問明牌', snd: true, help: '先選一檔股票（1~6 或點按鈕），再按 Space 擲筊，香油錢 10 元。聖杯＝神明加持；笑杯＝被神明吐槽；陰杯＝被雷劈。',
+  start() { TB ??= bakeTemple(); this.lt = null; this.state = 'pick'; this.at = 0; this.code = this.code ?? STOCKS_DATA[0].code; this.res = null; this.fx = []; this.bits = []; this.paint(); },
   paint() {
     $('miniAct').innerHTML = STOCKS_DATA.map((s, i) => `<button data-act="pick:${s.code}" class="px-2 h-10 rounded-lg font-bold ${s.code === this.code ? 'bg-amber-400 text-slate-900' : 'bg-white/15'}">${s.code === '0050' ? '0050' : s.name}<kbd class="fine-only text-xs opacity-60 ml-1">${i + 1}</kbd></button>`).join('')
       + `<button data-act="throw" class="px-3 h-10 rounded-lg bg-red-600 font-bold">🙏 擲筊 <kbd class="fine-only text-xs opacity-80">Space</kbd></button>`;
   },
-  act(a) { if (a.startsWith('pick:')) { this.code = a.slice(5); this.paint(); } if (a === 'throw') this.action(); },
+  act(a) { if (a.startsWith('pick:') && this.state !== 'throw') { this.code = a.slice(5); this.paint(); } if (a === 'throw') this.action(); },
   key(code) { const m = /^Digit([1-6])$/.exec(code); if (m && STOCKS_DATA[m[1] - 1]) this.act('pick:' + STOCKS_DATA[m[1] - 1].code); },
   tap() { this.action(); },
   action() {
     if (this.state === 'throw' || (this.state === 'result' && this.rt < 0.6)) return;
     if (st.cash >= 10) { addCash(-10); this.free = false; } else this.free = true;
     const r = Math.random(); this.res = r < 0.5 ? 'holy' : r < 0.75 ? 'laugh' : 'yin';
-    this.state = 'throw'; this.at = 0; sfx.swing();
+    this.state = 'throw'; this.at = 0; this.hits = 0; this.spin = [rnd(3, 4.4) | 0, rnd(3, 4.4) | 0]; this.turn = [rnd(-0.5, 0.35), rnd(-0.35, 0.5)]; gs.whoosh();
   },
   tick(dt) {
     this.at = (this.at ?? 0) + dt;
+    if (this.state === 'throw' && this.hits < 3 && this.at > CUP_HIT[this.hits]) { gs.clack([1, 0.5, 0.25][this.hits]); if (!this.hits) puff(this.fx, 14, 360, 398, { w: 110, v0: 20, v1: 90, a0: 3.4, a1: 6, g: 120, life: 0.5, size: 6, colors: ['rgba(230,180,130,.6)'] }); this.hits++; }
     if (this.state === 'throw' && this.at > 1.3) {
-      this.state = 'result'; this.rt = 0; sfx.thud();
-      if (this.res === 'holy') { startBless(me); kuso('bless', this.code); sfx.cash(); setTimeout(() => mini === this && closeMini(), 1800); }
-      if (this.res === 'laugh') { sfx.laugh(); kuso('laugh', this.code); }
-      if (this.res === 'yin') setTimeout(() => { if (mini === this) closeMini(); startZap(me); kuso('zap', this.code); }, 1300);
+      this.state = 'result'; this.rt = 0; this.boom = false;
+      if (this.res === 'holy') { startBless(me); kuso('bless', this.code); gs.bell(); gs.joy(true, 0.15); toss(this.bits, 70, 360, 210, { a0: 3.5, a1: 5.9, v0: 180, v1: 520, g: 520, life: 1.8, size: 15, w: 60, c: ['#ffd84a', '#fff3a0', '#e53935', '#ff9800', '💰'] }); setTimeout(() => mini === this && closeMini(), 1800); }
+      if (this.res === 'laugh') { gs.haha(); kuso('laugh', this.code); }
+      if (this.res === 'yin') gs.doom(), setTimeout(() => { if (mini === this) closeMini(); startZap(me); kuso('zap', this.code); }, 1300);
     }
     if (this.state === 'result') this.rt += dt;
     this.draw();
   },
+  /** 韭菜公的臉：墨鏡、鬍子，依結果變表情 */
+  face(X, Y, mood, t) {
+    const x = mctx; x.save(); x.translate(X, Y); if (mood === 'laugh') { x.translate(0, Math.abs(Math.sin(t * 13)) * -7); x.rotate(Math.sin(t * 13) * 0.06); }
+    x.lineWidth = 2.5; x.strokeStyle = '#7a4208'; x.fillStyle = mood === 'yin' ? '#9db58c' : '#ffdca8'; x.beginPath(); x.ellipse(-37, 3, 9, 13, 0, 0, 7); x.ellipse(37, 3, 9, 13, 0, 0, 7); x.fill(); x.stroke(); x.beginPath(); x.ellipse(0, 0, 37, 40, 0, 0, 7); x.fill(); x.stroke();
+    x.fillStyle = 'rgba(255,90,60,.35)'; x.beginPath(); x.arc(-23, 13, 8, 0, 7); x.arc(23, 13, 8, 0, 7); x.fill();
+    x.fillStyle = '#111'; x.beginPath(); x.roundRect(-32, -13, 28, 18, 6); x.roundRect(4, -13, 28, 18, 6); x.rect(-6, -10, 12, 4); x.fill();                         // 墨鏡
+    if (mood === 'yin') { x.fillStyle = `rgba(255,30,20,${0.6 + Math.sin(t * 20) * 0.4})`; x.beginPath(); x.arc(-18, -4, 5, 0, 7); x.arc(18, -4, 5, 0, 7); x.fill(); }
+    else { x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = 3; x.beginPath(); const q = (t * 26) % 60 - 6; if (q < 20) { x.moveTo(-27 + q, -10); x.lineTo(-31 + q, 2); x.moveTo(9 + q, -10); x.lineTo(5 + q, 2); } x.stroke(); }
+    x.lineCap = 'round'; x.strokeStyle = '#1f7a38'; x.lineWidth = 4; for (let i = -2; i <= 2; i++) { x.beginPath(); x.moveTo(i * 7, 30); x.quadraticCurveTo(i * 9, 48, i * 7 + Math.sin(t * 2 + i) * 3, 62 - Math.abs(i) * 5); x.stroke(); }   // 韭菜鬍子
+    x.strokeStyle = '#6a2410'; x.lineWidth = 3; x.fillStyle = '#7a1410';
+    if (mood === 'laugh') { x.beginPath(); x.moveTo(-17, 13); x.quadraticCurveTo(0, 9, 17, 13); x.quadraticCurveTo(13, 33, 0, 33); x.quadraticCurveTo(-13, 33, -17, 13); x.fill(); x.stroke(); x.fillStyle = '#5ab8ff'; x.beginPath(); x.ellipse(-33, 12 + (t * 30) % 14, 4, 7, 0.3, 0, 7); x.ellipse(33, 12 + (t * 30 + 7) % 14, 4, 7, -0.3, 0, 7); x.fill(); }
+    else { x.beginPath(); if (mood === 'yin') { x.moveTo(-13, 24); x.quadraticCurveTo(0, 13, 13, 24); } else { x.moveTo(-14, 15); x.quadraticCurveTo(0, mood === 'holy' ? 31 : 24, 14, 15); } x.stroke(); }
+    x.restore();
+  },
   draw() {
-    const x = mctx, t = this.t;
-    const g = x.createLinearGradient(0, 0, 0, MH); g.addColorStop(0, '#7a1010'); g.addColorStop(1, '#3a0606'); x.fillStyle = g; x.fillRect(0, 0, MW, MH);
-    x.fillStyle = '#5a3a1a'; x.fillRect(0, 330, MW, 110);
-    // 神像
-    x.fillStyle = 'rgba(255,215,0,.25)'; x.beginPath(); x.arc(360, 120, 70 + Math.sin(t * 2) * 4, 0, Math.PI * 2); x.fill();
-    x.fillStyle = '#e0a400'; x.beginPath(); x.moveTo(320, 230); x.lineTo(400, 230); x.lineTo(385, 150); x.lineTo(335, 150); x.fill();
-    x.fillStyle = '#f3cba6'; x.beginPath(); x.arc(360, 120, 30, 0, Math.PI * 2); x.fill(); x.fillStyle = '#111'; x.fillRect(343, 116, 34, 6);
-    x.strokeStyle = '#43a047'; x.lineWidth = 6; for (let i = -2; i <= 2; i++) { x.beginPath(); x.moveTo(360 + i * 6, 92); x.lineTo(360 + i * 16, 52); x.stroke(); }
-    x.fillStyle = '#ffe14a'; x.font = `bold 18px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('韭菜公', 360, 250);
-    // 香煙
-    x.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 6; i++) { x.beginPath(); x.arc(120 + Math.sin(t + i) * 12, 300 - ((t * 30 + i * 40) % 240), 14 + i * 2, 0, Math.PI * 2); x.fill(); }
-    x.fillStyle = '#fff'; x.font = `bold 22px ${FONT}`; x.fillText(`弟子想問：${nameOf(this.code)} 明天會漲嗎？`, 360, 300);
-    // 兩個筊杯：flat＝平面朝上（淺紅＋平線）、round＝凸面朝上（深紅＋亮光）
-    const faces = this.res === 'holy' ? ['flat', 'round'] : this.res === 'laugh' ? ['flat', 'flat'] : ['round', 'round'];
-    const cup = (cx, cy, face, rot) => {
-      x.save(); x.translate(cx, cy); x.rotate(rot);
-      x.beginPath(); x.moveTo(-50, 0); x.quadraticCurveTo(0, face === 'round' ? -48 : -40, 50, 0); x.quadraticCurveTo(0, 16, -50, 0);
-      x.fillStyle = face === 'round' ? '#b71c1c' : '#ef5350'; x.fill(); x.strokeStyle = '#5a0a0a'; x.lineWidth = 3; x.stroke();
-      if (face === 'flat') { x.strokeStyle = '#ffcdd2'; x.lineWidth = 2; x.beginPath(); x.moveTo(-36, -4); x.lineTo(36, -4); x.stroke(); }
-      else { x.fillStyle = 'rgba(255,255,255,.35)'; x.beginPath(); x.ellipse(-8, -22, 18, 5, -0.2, 0, Math.PI * 2); x.fill(); }
-      x.restore();
-    };
-    if (this.state === 'throw') {
-      const k = this.at / 1.3, y = 380 - Math.sin(k * Math.PI) * 220;
-      cup(280, y, Math.floor(t * 20) % 2 ? 'flat' : 'round', t * 14); cup(440, y + 10, Math.floor(t * 17) % 2 ? 'round' : 'flat', -t * 12);
-    } else if (this.state === 'result') {
-      cup(290, 385, faces[0], -0.1); cup(440, 388, faces[1], 0.12);
-      const [txt, col, sub] = { holy: ['聖杯！', '#ffd700', '神明說：可以 All in！'], laugh: ['笑杯', '#ffffff', '韭菜公：你買的時候就註定套牢了還問'], yin: ['陰杯…', '#90caf9', '天上好像有什麼東西…'] }[this.res];
-      x.font = `900 64px ${FONT}`; x.lineWidth = 8; x.strokeStyle = 'rgba(0,0,0,.6)'; x.strokeText(txt, 360, 345); x.fillStyle = col; x.fillText(txt, 360, 345);
-      x.font = `bold 22px ${FONT}`; x.fillStyle = '#fff'; x.fillText(sub, 360, 30);
-      if (this.res === 'laugh') { x.font = `900 28px ${FONT}`; x.fillStyle = '#ffe14a'; x.fillText('哈哈哈哈哈', 120 + Math.sin(t * 8) * 6, 180); x.fillText('哈哈哈', 600 + Math.cos(t * 7) * 6, 220); }
-      if (this.free) { x.font = `bold 16px ${FONT}`; x.fillStyle = '#ffcdd2'; x.fillText('（沒香油錢，廟公說心誠則靈）', 360, 60); }
-    } else { x.font = `900 26px ${FONT}`; x.fillStyle = '#ffe14a'; x.fillText('選好股票，按 Space 擲筊', 360, 380); }
+    const x = mctx, t = this.t, R = this.state === 'result', rt = this.rt ?? 0, mood = R ? this.res : this.state === 'throw' ? 'wait' : '', dt = Math.min(0.05, t - (this.lt ?? t)); this.lt = t;
+    x.save(); if (R && !CALM && ((mood === 'yin' && rt > 0.85) || (mood === 'laugh' && rt < 0.8))) x.translate(rnd(-5, 5), rnd(-4, 4));
+    stamp(TB.bg, 0, 0, 1);
+    x.save(); x.translate(360, 112); x.rotate(t * (mood === 'holy' ? 0.9 : 0.12)); const pw = mood === 'holy' ? 0.5 : 0.2; x.fillStyle = `rgba(255,225,110,${pw})`;               // 佛光
+    for (let i = 0; i < 16; i++) { x.rotate(Math.PI / 8); x.beginPath(); x.moveTo(-5, -44); x.lineTo(5, -44); x.lineTo(15, mood === 'holy' ? -420 : -108); x.lineTo(-15, mood === 'holy' ? -420 : -108); x.fill(); } x.restore();
+    x.strokeStyle = '#ffd84a'; x.lineWidth = 5; x.beginPath(); x.arc(360, 112, 62 + Math.sin(t * 2) * 2, 0, 7); x.stroke();
+    const by = 214 - (mood === 'holy' ? Math.abs(Math.sin(rt * 7)) * 8 : 0); stamp(TB.god, 360, by, 0.98); this.face(360, by - 105, mood, t);
+    for (const X of [204, 516]) {                                                  // 燭火
+      const f = 1 + Math.sin(t * 17 + X) * 0.13, g = x.createRadialGradient(X, 150, 2, X, 150, 58); g.addColorStop(0, 'rgba(255,190,80,.6)'); g.addColorStop(1, 'rgba(255,150,40,0)'); x.fillStyle = g; x.fillRect(X - 60, 90, 120, 120);
+      for (const [c, r] of [['#ff8a1f', 1], ['#ffe66a', 0.6]]) { x.fillStyle = mood === 'yin' ? (r === 1 ? '#3a7bff' : '#c0e0ff') : c; x.beginPath(); x.moveTo(X, 162); x.quadraticCurveTo(X - 11 * r, 151, X + Math.sin(t * 9 + X) * 2, 162 - 27 * r * f); x.quadraticCurveTo(X + 11 * r, 151, X, 162); x.fill(); }
+    }
+    x.fillStyle = grad(x, [320, 0], [400, 0], '#8a5208', '#ffe07a', '#7a4406'); x.beginPath(); x.moveTo(322, 190); x.lineTo(398, 190); x.quadraticCurveTo(400, 216, 380, 216); x.lineTo(340, 216); x.quadraticCurveTo(320, 216, 322, 190); x.fill();     // 香爐
+    for (const i of [-1, 0, 1]) { x.strokeStyle = '#a5281c'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(360 + i * 8, 191); x.lineTo(360 + i * 13, 160); x.stroke(); x.fillStyle = Math.sin(t * 6 + i) > 0 ? '#ffb43a' : '#ff5a1f'; x.beginPath(); x.arc(360 + i * 13, 159, 2.6, 0, 7); x.fill(); }
+    for (let i = 0; i < 9; i++) { const k = (t * 0.16 + i / 9) % 1; x.globalAlpha = Math.sin(k * Math.PI) * 0.75; stamp(TB.puff, 360 + (i % 3 - 1) * 14 + Math.sin(t * 0.9 + i * 2 + k * 5) * (10 + k * 46), 156 - k * 160, 0.5 + k * 1.5); } x.globalAlpha = 1;
+    if (!R) { x.font = `900 21px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 5; x.lineJoin = 'round'; x.strokeStyle = '#5a0806'; const q = `弟子想問：${nameOf(this.code)} 明天會漲嗎？`; x.strokeText(q, 360, 265); x.fillStyle = '#ffe58a'; x.fillText(q, 360, 265); }
+    if (mood === 'yin') { x.fillStyle = `rgba(4,8,30,${Math.min(0.62, rt * 1.4)})`; x.fillRect(-20, -20, MW + 40, MH + 40); this.face(360, by - 105, mood, t); }
+    // 筊杯：凸面朝上＝0、平面朝上＝π。落地前一路翻滾，最後剛好停在算好的那一面
+    const want = this.res === 'holy' ? [Math.PI, 0] : this.res === 'laugh' ? [Math.PI, Math.PI] : [0, 0];
+    [[272, 394], [452, 398]].forEach(([X, Y], i) => {
+      if (this.state === 'pick') { drawCup(312 + i * 96, 402, 12 + Math.sin(t * 2.4 + i) * 4, i ? 0.25 : Math.PI + 0.2, i ? -0.25 : 0.25, Math.sin(t * 2 + i) * 0.06, 0.95); return; }
+      const a = R ? 1.3 + rt : Math.max(0, this.at - i * 0.04), p = clamp(a / 1.14, 0, 1), e = 1 - Math.pow(1 - p, 1.7), rock = a > 0.74 ? Math.exp(-(a - 0.74) * 3.4) * Math.sin((a - 0.74) * 21) * (want[i] ? 0.42 : 0.16) : 0, m = Math.min(1, a / 0.74);
+      drawCup(lerp(312 + i * 96, X, m), lerp(402, Y, m), cupHop(a), want[i] + (1 - e) * Math.PI * 2 * this.spin[i] * (i ? -1 : 1), this.turn[i] + (1 - e) * 5 * (i ? 1 : -1), rock, lerp(0.95, 1.1, m));
+    });
+    drawPuffs(this.fx, dt); drawBits(this.bits, dt);
+    if (this.state === 'pick') { const k = 1 + Math.sin(t * 4) * 0.03; x.save(); x.translate(360, 330); x.scale(k, k); x.font = `900 23px ${FONT}`; x.textAlign = 'center'; x.lineWidth = 6; x.strokeStyle = '#3a0c04'; x.strokeText('選好股票，按 Space 或點畫面擲筊', 0, 0); x.fillStyle = '#ffe14a'; x.fillText('選好股票，按 Space 或點畫面擲筊', 0, 0); x.restore(); }
+    if (R) {
+      if (mood === 'yin' && rt > 0.85 && rt < 1.3) {                                // 打雷
+        if (!this.boom) { this.boom = true; gs.bolt(); } x.fillStyle = `rgba(225,235,255,${rt < 0.95 || (rt > 1.05 && rt < 1.12) ? 0.75 : 0.12})`; x.fillRect(-20, -20, MW + 40, MH + 40);
+        for (const [w, c] of [[14, 'rgba(120,170,255,.6)'], [5, '#fff']]) { x.lineWidth = w; x.strokeStyle = c; x.lineJoin = 'miter'; x.beginPath(); x.moveTo(600, -10); [[560, 80], [610, 100], [540, 210], [590, 226], [510, 350]].forEach(q => x.lineTo(...q)); x.stroke(); }
+      }
+      const [txt, col, sub, sk] = { holy: ['聖杯！', '#ffd700', '准！|可以 All in！', '#a01010'], laugh: ['笑杯', '#ffffff', '你買的時候|就註定套牢了還問', '#b3261e'], yin: ['陰杯…', '#a9d0ff', '天上好像有什麼東西…', '#101a3a'] }[this.res];
+      popText(txt, 360, 306, 66, col, rt, sk); bubble(sub, 432, 62, -1, rt - 0.15);
+      if (mood === 'laugh' && rt < 1.6 && Math.random() < dt * 9) toss(this.bits, 1, Math.random() < 0.5 ? 262 : 470, 170, { a0: 4.2, a1: 5.2, v0: 90, v1: 190, g: 90, w: 24, life: 1.3, size: 30, c: ['哈', '哈', '😂'] });
+      if (mood === 'holy') edge('255,205,60', 0.45);
+      if (this.free) { x.font = `bold 15px ${FONT}`; x.textAlign = 'center'; x.fillStyle = '#ffe0c8'; x.fillText('（沒香油錢，廟公說心誠則靈）', 360, 430); }
+      if (mood === 'laugh' && rt > 0.9) { x.font = `bold 17px ${FONT}`; x.textAlign = 'right'; x.fillStyle = '#fff'; x.fillText('Space 再擲一次', 706, 428); }
+    }
+    x.restore();
   },
 };
 
@@ -2670,9 +2776,75 @@ function fistPenalty() {
   startDrink(me); me.dizzyT = Math.min(45, Math.max(0, me.dizzyT || 0) + 15); sfx.glass();
   toast(`🍶 划輸了！乾一杯${pick(['台股大跌苦瓜汁', '加厚威士忌'])}，天旋地轉 ${Math.ceil(me.dizzyT)} 秒、方向鍵相反`);
 }
+let FB = null;
+const HAND_SKIN = { a: ['#e58f68', '#a5492c', '#ffc09a'], b: ['#f6cda4', '#a8683e', '#ffe9cf'] };
+/** 手繪大手（指尖朝上，手腕在下）：0 剪刀、1 石頭、2 布 */
+function handArt(x, kind, [skin, line, hi]) {
+  const cap = (x0, y0, x1, y1, w) => { x.lineCap = 'round'; for (const [c, a, d] of [[line, w + 5, 0], [skin, w, 0], [hi, w * 0.28, -w * 0.22]]) { x.strokeStyle = c; x.lineWidth = a; x.beginPath(); x.moveTo(x0 + d, y0); x.lineTo(x1 + d, y1); x.stroke(); } };
+  const palm = () => { x.fillStyle = skin; x.strokeStyle = line; x.lineWidth = 2.5; x.beginPath(); x.moveTo(-24, 64); x.lineTo(-26, 46); x.quadraticCurveTo(-42, 26, -37, -10); x.quadraticCurveTo(0, -24, 37, -10); x.quadraticCurveTo(42, 26, 26, 46); x.lineTo(24, 64); x.fill(); x.stroke(); };
+  const curl = (i, y = -14) => { const X = -27 + i * 18; x.fillStyle = skin; x.strokeStyle = line; x.lineWidth = 2.5; x.beginPath(); x.roundRect(X - 9.5, y - 16, 19, 40, 9); x.fill(); x.stroke(); x.strokeStyle = hi; x.lineWidth = 3; x.beginPath(); x.moveTo(X - 4, y - 9); x.lineTo(X + 3, y - 10); x.stroke(); };
+  if (kind === 2) { [[-28, -8, -46, -62], [-10, -14, -15, -82], [9, -14, 14, -80], [27, -8, 42, -60]].forEach(p => cap(...p, 17)); cap(-28, 28, -66, 0, 18); palm(); x.strokeStyle = line; x.globalAlpha = 0.45; x.lineWidth = 2; x.beginPath(); x.moveTo(-26, 6); x.quadraticCurveTo(0, 20, 26, 2); x.moveTo(-18, 34); x.quadraticCurveTo(-12, 10, 16, 14); x.stroke(); x.globalAlpha = 1; }
+  if (kind === 1) { palm(); [0, 1, 2, 3].forEach(i => curl(i)); cap(-34, 24, 10, 17, 18); }
+  if (kind === 0) { cap(-16, -10, -36, -78, 18); cap(6, -12, 26, -80, 18); palm(); curl(2.35, -4); curl(3.15, 0); cap(-32, 26, 14, 14, 17); }
+}
+function bakeFist() {
+  const hands = {}; for (const k of ['a', 'b']) hands[k] = [0, 1, 2].map(i => sprite(170, 180, 85, 110, x => handArt(x, i, HAND_SKIN[k])));
+  const bottle = (x, X, Y, k, c = ['#0c4a22', '#2fa053', '#0a3a1a'], lab = '台P') => {
+    x.save(); x.translate(X, Y); x.scale(k, k); x.fillStyle = 'rgba(0,0,0,.35)'; x.beginPath(); x.ellipse(8, 0, 22, 6, 0, 0, 7); x.fill(); x.fillStyle = grad(x, [-14, 0], [14, 0], ...c); x.beginPath(); x.moveTo(-14, 0); x.lineTo(-14, -52); x.quadraticCurveTo(-13, -66, -5, -72); x.lineTo(-5, -92); x.lineTo(5, -92); x.lineTo(5, -72); x.quadraticCurveTo(13, -66, 14, -52); x.lineTo(14, 0); x.quadraticCurveTo(0, 5, -14, 0); x.fill();
+    x.fillStyle = '#e9c23a'; x.fillRect(-6, -96, 12, 7); x.fillStyle = '#f7f2df'; x.fillRect(-14, -44, 28, 26); x.fillStyle = '#c62828'; x.font = `900 12px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(lab, 0, -31); x.fillStyle = 'rgba(255,255,255,.45)'; x.fillRect(-10, -56, 3, 52); x.restore();
+  };
+  return { hands, bottle,
+    bg: sprite(MW, MH, 0, 0, x => {
+      x.fillStyle = grad(x, [0, 0], [0, 300], '#140d24', '#3a1a30', '#5a2a24'); x.fillRect(0, 0, MW, MH);
+      for (let i = 0; i < 40; i++) { const X = hash(i + 7) * MW, Y = 40 + hash(i + 60) * 180, r = 6 + hash(i + 80) * 18, c = ['255,170,80', '255,80,90', '90,200,255', '255,220,120'][i % 4], g = x.createRadialGradient(X, Y, 0, X, Y, r); g.addColorStop(0, `rgba(${c},.35)`); g.addColorStop(0.8, `rgba(${c},.18)`); g.addColorStop(1, `rgba(${c},0)`); x.fillStyle = g; x.beginPath(); x.arc(X, Y, r, 0, 7); x.fill(); }
+      x.fillStyle = grad(x, [0, 60], [0, 230], '#6a3d1e', '#3a1e0c'); x.fillRect(430, 62, 290, 170);                                  // 老李的酒櫃
+      for (const y of [128, 196]) { for (let i = 0; i < 9; i++) bottle(x, 452 + i * 31, y, 0.58, [['#0c4a22', '#2fa053', '#0a3a1a'], ['#5a2a08', '#c9781f', '#4a1f04'], ['#7a1010', '#e0483a', '#5a0808']][(i + (y > 150 ? 1 : 0)) % 3], ['啤', '套', '牢'][i % 3]); x.fillStyle = '#8a5528'; x.fillRect(430, y, 290, 8); x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(430, y + 8, 290, 4); }
+      x.fillStyle = '#2a1206'; x.fillRect(424, 56, 8, 180);
+      for (let i = 0; i < 12; i++) { x.fillStyle = i % 2 ? '#f4e6c8' : '#1f6fae'; x.beginPath(); x.moveTo(i * 60, 0); x.lineTo(i * 60 + 60, 0); x.lineTo(i * 60 + 60, 14); x.arc(i * 60 + 30, 14, 30, 0, Math.PI); x.fill(); } x.fillStyle = 'rgba(0,0,0,.28)'; x.fillRect(0, 0, MW, 6);
+      x.fillStyle = grad(x, [0, 225], [0, MH], '#3c2418', '#1a0e0a'); x.fillRect(0, 232, MW, 210);
+      x.fillStyle = 'rgba(0,0,0,.5)'; x.beginPath(); x.ellipse(360, 386, 420, 146, 0, 0, 7); x.fill();                               // 紅色塑膠圓桌
+      x.fillStyle = grad(x, [0, 250], [0, MH], '#a81616', '#6a0a0a'); x.beginPath(); x.ellipse(360, 378, 408, 146, 0, 0, 7); x.fill();
+      x.fillStyle = grad(x, [0, 0], [MW, 0], '#b81c1c', '#f0453a', '#e2322a', '#a81616'); x.beginPath(); x.ellipse(360, 366, 402, 140, 0, 0, 7); x.fill(); x.strokeStyle = 'rgba(255,170,150,.5)'; x.lineWidth = 3; x.beginPath(); x.ellipse(360, 367, 388, 131, 0, 0, 7); x.stroke();
+      const L = x.createRadialGradient(330, 320, 10, 330, 320, 230); L.addColorStop(0, 'rgba(255,220,170,.42)'); L.addColorStop(1, 'rgba(255,200,140,0)'); x.fillStyle = L; x.beginPath(); x.ellipse(360, 366, 388, 131, 0, 0, 7); x.fill();
+      x.fillStyle = 'rgba(0,0,0,.3)'; x.beginPath(); x.ellipse(120, 372, 60, 20, 0, 0, 7); x.fill(); x.fillStyle = '#f4f1e8'; x.beginPath(); x.ellipse(114, 364, 58, 20, 0, 0, 7); x.fill(); x.fillStyle = '#d5dbe0'; x.beginPath(); x.ellipse(114, 363, 44, 14, 0, 0, 7); x.fill();   // 花生
+      for (let i = 0; i < 26; i++) { const a = hash(i) * 6.28, r = Math.sqrt(hash(i + 30)); x.fillStyle = ['#c98a4a', '#a8602c', '#dca868'][i % 3]; x.beginPath(); x.ellipse(114 + Math.cos(a) * r * 34, 358 + Math.sin(a) * r * 9 - (1 - r) * 8, 6, 4, a, 0, 7); x.fill(); }
+      bottle(x, 610, 318, 1.05); bottle(x, 652, 336, 1.12); bottle(x, 578, 340, 1.1);
+    }),
+  };
+}
+/** 對手半身像：酒鬼阿伯（真人對戰時換成戴帽子的股民），red 0~1 臉紅程度 */
+function drawRival(X, Y, t, { mood, red, pvp, drink }) {
+  const x = mctx, sway = Math.sin(t * 1.7) * (3 + red * 7); x.save(); x.translate(X, Y); x.lineJoin = x.lineCap = 'round';
+  x.strokeStyle = '#3a1810'; x.lineWidth = 3; x.fillStyle = pvp ? grad(x, [-90, 0], [90, 0], '#1b5faa', '#3f97e8', '#1b5faa') : grad(x, [-90, 0], [90, 0], '#d8d2c2', '#ffffff', '#cfc8b6');
+  x.beginPath(); x.moveTo(-98, 190); x.quadraticCurveTo(-108, 74, -52, 58); x.lineTo(52, 58); x.quadraticCurveTo(108, 74, 98, 190); x.fill(); x.stroke();                    // 汗衫
+  const sk = `rgb(${lerp(238, 236, red) | 0},${lerp(182, 128, red) | 0},${lerp(140, 104, red) | 0})`;
+  if (!pvp) { x.fillStyle = sk; for (const s of [-1, 1]) { x.beginPath(); x.ellipse(s * 86, 112, 24, 44, s * -0.2, 0, 7); x.fill(); x.stroke(); } x.fillStyle = '#c62828'; x.font = `900 17px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('套牢之友會', 0, 82); }
+  x.translate(sway, Math.abs(sway) * 0.25); x.rotate(sway * 0.011); if (drink > 0) { x.translate(0, -4); x.rotate(-0.16 * drink); }
+  x.fillStyle = sk; x.beginPath(); x.roundRect(-20, 36, 40, 34, 10); x.fill(); for (const s of [-1, 1]) { x.beginPath(); x.ellipse(s * 55, 6, 11, 16, 0, 0, 7); x.fill(); x.stroke(); }
+  x.beginPath(); x.ellipse(0, 0, 56, 56, 0, 0, 7); x.fill(); x.stroke();
+  x.fillStyle = `rgba(230,40,30,${0.2 + red * 0.42})`; x.beginPath(); x.ellipse(-31, 15, 14, 10, 0, 0, 7); x.ellipse(31, 15, 14, 10, 0, 0, 7); x.fill();
+  if (pvp) { x.fillStyle = '#ffd21f'; x.beginPath(); x.arc(0, -14, 57, Math.PI, 0); x.fill(); x.stroke(); x.fillStyle = '#e0a800'; x.beginPath(); x.roundRect(-66, -20, 132, 11, 5); x.fill(); x.stroke(); x.fillStyle = '#c62828'; x.font = `900 20px ${FONT}`; x.textAlign = 'center'; x.fillText('股', 0, -42); }
+  else { x.fillStyle = '#d9d6cf'; for (const s of [-1, 1]) { x.beginPath(); x.ellipse(s * 48, -20, 11, 18, s * 0.35, 0, 7); x.fill(); } x.strokeStyle = '#8b8880'; x.lineWidth = 2.5; for (let i = -2; i <= 2; i++) { x.beginPath(); x.moveTo(i * 7, -54); x.quadraticCurveTo(i * 11 + 7, -72, i * 14 + Math.sin(t * 3 + i) * 3, -66); x.stroke(); } x.fillStyle = 'rgba(90,70,60,.28)'; x.beginPath(); x.ellipse(0, 33, 33, 18, 0, 0, 7); x.fill(); }
+  x.strokeStyle = '#2a1410'; x.lineWidth = 4;
+  const eye = s => { x.beginPath(); if (mood === 'win') x.arc(s * 20, -2, 8, Math.PI * 1.1, Math.PI * 1.9); else if (mood === 'lose') { x.moveTo(s * 20 - 7, -11); x.lineTo(s * 20 + 7, 1); x.moveTo(s * 20 + 7, -11); x.lineTo(s * 20 - 7, 1); } else if (mood === 'sleep') { x.moveTo(s * 20 - 8, -3); x.lineTo(s * 20 + 8, -3); } x.stroke(); if (mood === '' || mood === 'draw') { x.fillStyle = '#fff'; x.beginPath(); x.ellipse(s * 20, -5, 10, 9, 0, 0, 7); x.fill(); x.fillStyle = '#1a0c08'; x.beginPath(); x.arc(s * 20 + Math.sin(t * 1.3) * 3, -4, 4.4, 0, 7); x.fill(); if (!pvp) { x.fillStyle = sk; x.beginPath(); x.rect(s * 20 - 12, -16, 24, 8 + red * 4); x.fill(); x.beginPath(); x.moveTo(s * 20 - 10, -8 + red * 4); x.lineTo(s * 20 + 10, -8 + red * 4); x.stroke(); } } };
+  eye(-1); eye(1); x.lineWidth = 5; x.strokeStyle = pvp ? '#3a2010' : '#a8a49a'; const br = mood === 'lose' ? 5 : mood === 'win' ? -4 : 0; x.beginPath(); x.moveTo(-32, -21 + br); x.lineTo(-11, -23 - br); x.moveTo(32, -21 + br); x.lineTo(11, -23 - br); x.stroke();
+  x.fillStyle = `rgb(${232},${lerp(130, 60, red) | 0},${lerp(100, 50, red) | 0})`; x.strokeStyle = '#8a3420'; x.lineWidth = 2; x.beginPath(); x.ellipse(0, 10, 12, 10, 0, 0, 7); x.fill(); x.stroke(); x.fillStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.arc(-4, 6, 3, 0, 7); x.fill();      // 酒糟鼻
+  x.strokeStyle = '#5a1a10'; x.lineWidth = 3; x.fillStyle = '#6a1410'; x.beginPath();
+  if (mood === 'win') { x.moveTo(-22, 25); x.quadraticCurveTo(0, 22, 22, 25); x.quadraticCurveTo(16, 46, 0, 46); x.quadraticCurveTo(-16, 46, -22, 25); x.fill(); x.stroke(); x.fillStyle = '#fff'; x.fillRect(-9, 25, 8, 7); x.fillStyle = '#ffd21f'; x.fillRect(2, 25, 8, 7); }
+  else if (mood === 'lose') { x.moveTo(-15, 37); for (let i = 0; i <= 6; i++) x.lineTo(-15 + i * 5, 34 + (i % 2 ? -4 : 4)); x.stroke(); } else { x.moveTo(-14, 32); x.quadraticCurveTo(2, mood === 'sleep' ? 32 : 40, 16, 29); x.stroke(); }
+  if (drink > 0) { x.save(); x.translate(2, 30); x.rotate(-0.95 * drink); glassArt(x, 0, 6, 0.62, 1 - drink * 0.75, '#e8a52a'); x.restore(); }
+  x.restore();
+}
+/** 玻璃杯：full 0~1 剩多少酒 */
+function glassArt(x, X, Y, k, full, c) {
+  x.save(); x.translate(X, Y); x.scale(k, k); const W = y => 34 + (-y) * 0.12, top = -96 * clamp(full, 0, 1); x.fillStyle = 'rgba(210,235,255,.25)'; x.beginPath(); x.moveTo(-34, 0); x.lineTo(-W(-110), -110); x.lineTo(W(-110), -110); x.lineTo(34, 0); x.quadraticCurveTo(0, 12, -34, 0); x.fill();
+  if (full > 0.02) { x.fillStyle = c; x.beginPath(); x.moveTo(-31, -3); x.lineTo(-W(top) + 4, top); x.lineTo(W(top) - 4, top); x.lineTo(31, -3); x.quadraticCurveTo(0, 8, -31, -3); x.fill(); x.fillStyle = 'rgba(255,255,255,.75)'; x.beginPath(); x.ellipse(0, top, W(top) - 4, 8, 0, 0, 7); x.fill(); }
+  x.strokeStyle = 'rgba(255,255,255,.8)'; x.lineWidth = 3; x.beginPath(); x.moveTo(-W(-110), -110); x.lineTo(-34, 0); x.quadraticCurveTo(0, 12, 34, 0); x.lineTo(W(-110), -110); x.stroke(); x.beginPath(); x.ellipse(0, -110, W(-110), 9, 0, 0, 7); x.stroke(); x.fillStyle = 'rgba(255,255,255,.4)'; x.fillRect(-28, -96, 6, 80); x.restore();
+}
 const fistGame = {
-  title: '🍶 划酒拳（剪刀石頭布）', help: '按 1 剪刀、2 石頭、3 布（或點按鈕）。輸的人乾一杯台股大跌苦瓜汁，畫面天旋地轉、走路方向相反！連線時會等其他股民坐下來，等不到就跟酒鬼阿伯划。',
+  title: '🍶 划酒拳（剪刀石頭布）', snd: true, help: '按 1 剪刀、2 石頭、3 布（或點按鈕）。輸的人乾一杯台股大跌苦瓜汁，畫面天旋地轉、走路方向相反！連線時會等其他股民坐下來，等不到就跟酒鬼阿伯划。',
   start() {
+    FB ??= bakeFist(); this.lt = null; this.fx = []; this.bits = []; this.owe = null; this.at = 0; this.said = ''; this.bt = 0; this.beatI = -1; this.sleeve = '#' + (st.avatar.shirt ?? 0x1e88e5).toString(16).padStart(6, '0');
     this.phase = null; this.pvp = false; this.win = 0; this.lose = 0; this.mine = this.theirs = null; this.res = null; this.msg = '';
     if (NET.joined) {
       this.state = 'wait'; this.wait = 8; this.opp = null;
@@ -2680,9 +2852,9 @@ const fistGame = {
     } else this.vsNpc();
     this.paint();
   },
-  end() { if (NET.joined) NET.send('fist', { act: 'leave' }); },
+  end() { this.settle(); if (NET.joined) NET.send('fist', { act: 'leave' }); },
   vsNpc(msg) { if (this.pvp) return; this.state = 'npc'; this.opp = '酒鬼阿伯'; this.msg = msg ?? '阿伯：來來來，輸的喝！'; this.round(); },
-  round() { this.phase = 'pick'; this.cd = this.pvp ? 6.5 : 4; this.mine = this.theirs = null; this.res = null; this.paint(); },
+  round() { this.settle(); this.beatI = -1; this.phase = 'pick'; this.cd = this.pvp ? 6.5 : 4; this.mine = this.theirs = null; this.res = null; this.paint(); },
   paint() {
     $('miniAct').innerHTML = this.phase === 'pick' && this.state !== 'wait'
       ? FIST_HANDS.map((h, i) => `<button data-act="p${i}" class="px-3 h-11 rounded-lg font-bold text-lg ${this.mine === i ? 'bg-amber-400 text-slate-900' : 'bg-white/15'}">${h} ${FIST_NAMES[i]}<kbd class="fine-only text-xs opacity-60 ml-1">${i + 1}</kbd></button>`).join('') : '';
@@ -2693,15 +2865,20 @@ const fistGame = {
   action() {},
   pick(v) {
     if (this.phase !== 'pick' || this.mine != null || this.state === 'wait') return;
-    this.mine = v; sfx.swing(); this.paint();
+    this.mine = v; gs.nib(); this.paint();
     if (this.pvp) { NET.send('fist', { act: 'pick', v }); this.msg = '出好了，等對手…'; }
     else { this.theirs = Math.floor(Math.random() * 3); this.show(this.mine === this.theirs ? null : !fistBeats(this.mine, this.theirs)); }
   },
   show(lose) {
-    this.phase = 'show'; this.at = 0; this.res = lose == null ? 'draw' : lose ? 'lose' : 'win'; this.paint();
-    if (lose === true) { this.lose++; fistPenalty(); if (!this.pvp && !NET.send('flex', { kind: 'fistlose' })) sys(kusoMsg('fistlose')); }
-    if (lose === false) { this.win++; sfx.cheer(); }
+    this.settle(); this.phase = 'show'; this.at = 0; this.hit = false; this.gulped = false; this.res = lose == null ? 'draw' : lose ? 'lose' : 'win'; this.owe = this.res; this.paint(); gs.whoosh();
     if (!this.pvp) setTimeout(() => { if (mini === this && !this.pvp) this.round(); }, 2400);
+  },
+  /** 結算輸贏：等手拍到桌上才算（提早離開也照算，賴不掉） */
+  settle() {
+    const r = this.owe; if (!r) return; this.owe = null;
+    if (r === 'lose') { this.lose++; fistPenalty(); if (!this.pvp && !NET.send('flex', { kind: 'fistlose' })) sys(kusoMsg('fistlose')); gs.shoe(); }
+    if (r === 'win') { this.win++; gs.joy(true, 0.05); toss(this.bits, 40, 360, 200, { a0: 3.4, a1: 6, v0: 160, v1: 460, g: 560, life: 1.5, size: 13, w: 80, c: ['#ffd84a', '#ff5a4a', '#5ac8ff', '#ffffff', '🥜'] }); }
+    if (r === 'draw') gs.miss();
   },
   onNet(d) {
     if (mini !== this || !d) return;
@@ -2713,35 +2890,65 @@ const fistGame = {
   tick(dt) {
     if (this.state === 'wait') { this.wait -= dt; if (this.wait <= 0) { NET.send('fist', { act: 'leave' }); this.vsNpc('等不到人，酒鬼阿伯：我陪你划啦！'); } }
     if (this.phase === 'pick') { this.cd -= dt; if (this.cd <= 0 && this.mine == null && !this.pvp) this.pick(Math.floor(Math.random() * 3)); }
-    if (this.phase === 'show') this.at += dt;
+    if (this.phase === 'pick') { const i = clamp(2 - Math.floor(this.cd), 0, 2); if (i !== this.beatI) { this.beatI = i; gs.beat(i); } }
+    if (this.phase === 'show') {
+      this.at += dt;
+      if (!this.hit && this.at > 0.3) { this.hit = true; gs.slam(); puff(this.fx, 16, 385, 345, { w: 90, v0: 40, v1: 170, a0: 3.3, a1: 6.1, g: 260, life: 0.5, size: 6, colors: ['rgba(255,220,190,.8)', 'rgba(255,255,255,.7)'] }); }
+      if (this.at > 0.5) this.settle();
+      if (!this.gulped && this.at > 1 && this.res !== 'draw') { this.gulped = true; gs.gulp(); }
+    }
     this.draw();
   },
+  /** 一隻手臂：從 (x0, y0) 伸到 (X, Y)，袖口在後、手掌在前 */
+  arm(who, kind, x0, y0, X, Y, k, glow) {
+    const x = mctx, a = Math.atan2(Y - y0, X - x0) + Math.PI / 2, S = HAND_SKIN[who], len = Math.hypot(X - x0, Y - y0) / k;
+    x.save(); x.fillStyle = 'rgba(0,0,0,.28)'; x.beginPath(); x.ellipse(X + 8, Y + 34 * k, 60 * k, 20 * k, 0, 0, 7); x.fill();
+    x.translate(X, Y); x.rotate(a); x.scale(k, k); if (glow) { const g = x.createRadialGradient(0, -20, 20, 0, -20, 120); g.addColorStop(0, 'rgba(255,220,80,.75)'); g.addColorStop(1, 'rgba(255,200,40,0)'); x.fillStyle = g; x.fillRect(-120, -140, 240, 240); }
+    x.fillStyle = grad(x, [-26, 0], [26, 0], S[0], S[2], S[0], S[1]); x.strokeStyle = S[1]; x.lineWidth = 2.5; x.beginPath(); x.moveTo(-23, 58); x.lineTo(-31, len); if (who === 'a') x.arc(0, len, 31, Math.PI, 0, true); else { x.lineTo(-31, len + 40); x.lineTo(31, len + 40); } x.lineTo(23, 58); x.fill(); x.stroke();
+    if (who === 'b') { x.fillStyle = this.sleeve; x.beginPath(); x.moveTo(-31, 96); x.lineTo(-42, len + 60); x.lineTo(42, len + 60); x.lineTo(31, 96); x.fill(); x.strokeStyle = 'rgba(0,0,0,.45)'; x.stroke(); x.fillStyle = 'rgba(255,255,255,.25)'; x.fillRect(-31, 96, 62, 7); }
+    else if (this.pvp) { x.fillStyle = '#2f86d8'; x.beginPath(); x.moveTo(-32, len - 44); x.lineTo(-36, len); x.arc(0, len, 36, Math.PI, 0, true); x.lineTo(32, len - 44); x.fill(); x.strokeStyle = '#123a66'; x.stroke(); }
+    else { x.fillStyle = '#d9b23a'; x.fillRect(-26, 70, 52, 9); x.fillStyle = '#fff6d0'; x.beginPath(); x.arc(0, 74, 11, 0, 7); x.fill(); x.stroke(); }                 // 阿伯的金錶
+    x.drawImage(FB.hands[who][kind].c, -85, -110, 170, 180); x.restore();
+  },
   draw() {
-    const x = mctx, t = this.t;
-    x.fillStyle = '#4a1010'; x.fillRect(0, 0, MW, MH);
-    x.fillStyle = '#c62828'; x.beginPath(); x.ellipse(MW / 2, 240, 300, 150, 0, 0, Math.PI * 2); x.fill();
-    x.fillStyle = '#e53935'; x.beginPath(); x.ellipse(MW / 2, 232, 290, 140, 0, 0, Math.PI * 2); x.fill();
-    for (let i = 0; i < 3; i++) { x.fillStyle = '#2e7d32'; x.fillRect(500 + i * 26, 180 - (i % 2) * 8, 16, 46); x.fillStyle = '#c8e6c9'; x.fillRect(503 + i * 26, 172 - (i % 2) * 8, 10, 10); }
-    x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.font = `bold 20px ${FONT}`; x.fillStyle = '#ffcdd2'; x.fillText(`對手：${this.opp ?? '…'}`, MW / 2, 28); x.fillText(`你：${st.avatar.name}　勝 ${this.win}・敗 ${this.lose}`, MW / 2, MH - 22);
-    if (this.state === 'wait') {
-      x.font = `900 30px ${FONT}`; x.fillStyle = '#fff'; x.fillText('等其他股民坐下來划拳…', MW / 2, 210);
-      x.font = `bold 20px ${FONT}`; x.fillStyle = '#ffe14a'; x.fillText(`${Math.ceil(this.wait)} 秒後換酒鬼阿伯陪你划`, MW / 2, 255); return;
+    const x = mctx, t = this.t, dt = clamp(t - (this.lt ?? t), 0, 0.05), show = this.phase === 'show', a = this.at, wait = this.state === 'wait'; this.lt = t;
+    const T = (s, X, Y, size, c, o = 'rgba(30,6,2,.9)', al = 'center') => { x.font = `900 ${size}px ${FONT}`; x.textAlign = al; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.lineWidth = Math.max(4, size / 6); x.strokeStyle = o; x.strokeText(s, X, Y); x.fillStyle = c; x.fillText(s, X, Y); };
+    x.save(); if (show && !CALM && a > 0.3 && a < 0.45) x.translate(rnd(-6, 6), rnd(-5, 5));
+    stamp(FB.bg, 0, 0, 1);
+    for (let i = 0; i < 6; i++) {                                                   // 搖晃的小燈泡
+      const X = 60 + i * 122, sw = Math.sin(t * 1.3 + i) * 5, Y = 52 + (i % 2) * 8, g = x.createRadialGradient(X + sw, Y, 1, X + sw, Y, 46); g.addColorStop(0, 'rgba(255,220,130,.85)'); g.addColorStop(0.2, 'rgba(255,190,90,.35)'); g.addColorStop(1, 'rgba(255,170,60,0)');
+      x.strokeStyle = '#20100a'; x.lineWidth = 2; x.beginPath(); x.moveTo(X, 20); x.lineTo(X + sw, Y - 8); x.stroke(); x.fillStyle = g; x.fillRect(X - 52, Y - 46, 104, 92); x.fillStyle = '#fff3c0'; x.beginPath(); x.arc(X + sw, Y, 6, 0, 7); x.fill();
     }
-    const shake = this.phase === 'pick' ? Math.sin(t * 14) * 16 : 0;
-    x.font = `110px ${FONT}`;
-    x.fillText(this.phase === 'show' ? FIST_HANDS[this.theirs] : '✊', MW / 2, 140 + shake);
-    x.fillText(this.phase === 'show' || this.mine != null ? FIST_HANDS[this.mine] : '✊', MW / 2, 330 - shake);
+    const done = show && a > 0.5, mood = wait ? 'sleep' : !done ? '' : this.res === 'win' ? 'lose' : this.res === 'lose' ? 'win' : 'draw', dk = k => clamp(Math.min((a - 0.95) * 4, (2.25 - a) * 6), 0, 1) * (done && this.res === k ? 1 : 0);
+    x.save(); x.beginPath(); x.rect(-100, -50, 920, 580); x.ellipse(360, 366, 402, 140, 0, 0, 7); x.clip('evenodd');                 // 對手坐在桌子後面
+    drawRival(200, 142, t, { mood: dk('win') > 0.5 ? 'sleep' : mood, red: clamp((this.pvp ? 0.05 : 0.35) + this.win * 0.13, 0, 1), pvp: this.pvp, drink: dk('win') }); x.restore();
+    const tag = () => { const n = wait ? '酒鬼阿伯（打瞌睡）' : this.opp ?? '…'; x.font = `bold 16px ${FONT}`; const w = x.measureText(n).width + 24; x.fillStyle = 'rgba(20,8,4,.8)'; x.beginPath(); x.roundRect(14, 296, w, 26, 13); x.fill(); x.fillStyle = '#ffe9a8'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(n, 26, 310); };
+    // 對話泡泡
+    const line = wait ? 'Zzz…誰要划拳…' : done ? { win: this.pvp ? '可惡，我喝！' : '哇哩咧…再來！', lose: this.pvp ? '換你喝啦！' : '嘿嘿，少年仔你喝！', draw: '喔！有默契！' }[this.res] : this.msg.replace(/^阿伯：/, '').replace(/^等不到人，酒鬼阿伯：/, '');
+    if (line !== this.said) { this.said = line; this.bt = 0; } this.bt += dt; if (line && !(this.phase === 'pick' && this.mine != null && !this.pvp)) bubble(line, 292, 84, -1, this.bt, 18);
+    tag(); if (wait) { T('等其他股民坐下來划拳…', 400, 312, 30, '#fff'); T(`${Math.ceil(this.wait)} 秒後換酒鬼阿伯陪你划`, 400, 358, 21, '#ffe14a'); x.restore(); return; }
+    // 兩隻手：喊拳時一起上下晃，出拳時先抬高再拍到桌上
+    const rock = this.phase === 'pick' ? Math.abs(Math.sin(t * 4.7)) * 26 : 0, slam = !show ? 0 : a < 0.2 ? a / 0.2 * 62 : a < 0.3 ? 62 * (1 - (a - 0.2) / 0.1) : Math.max(0, Math.sin((a - 0.3) * 22) * 9 * Math.exp(-(a - 0.3) * 9)), open = show && a > 0.22;
+    const win = done && this.res === 'win', lose = done && this.res === 'lose', kw = 1 + (done ? Math.sin(Math.min(1, (a - 0.5) * 4) * Math.PI) * 0.16 : 0), sad = done ? Math.min(1, (a - 0.5) * 5) : 0;
+    this.arm('a', open ? this.theirs : 1, 122, 236, 318 - (win ? sad * 22 : 0), 300 - rock - slam, 0.86 * (lose ? kw : 1), lose);
+    const held = this.phase === 'pick' && this.mine != null;
+    this.arm('b', open || held ? this.mine : 1, 640, 520, 470 + (lose ? sad * 20 : 0) + (held ? 14 : 0), 362 - (held ? 6 : rock) - slam, 1.04 * (win ? kw : 1), win);
+    drawPuffs(this.fx, dt); drawBits(this.bits, dt);
     if (this.phase === 'pick') {
-      const words = ['剪刀', '石頭', '布！']; const i = clamp(2 - Math.floor(this.cd), 0, 2);
-      x.font = `900 40px ${FONT}`; x.lineWidth = 7; x.strokeStyle = 'rgba(0,0,0,.6)'; x.strokeText(words.slice(0, i + 1).join('、'), MW / 2, 236); x.fillStyle = '#ffe14a'; x.fillText(words.slice(0, i + 1).join('、'), MW / 2, 236);
-      x.font = `bold 18px ${FONT}`; x.fillStyle = '#fff'; x.fillText(this.mine == null ? '按 1 剪刀・2 石頭・3 布' : this.msg || '出好了！', MW / 2, 274);
+      const w = ['剪刀', '石頭', '布！'], i = clamp(2 - Math.floor(this.cd), 0, 2), f = this.cd < 0 ? 0 : 1 - (this.cd % 1);
+      x.fillStyle = 'rgba(20,6,2,.62)'; x.beginPath(); x.roundRect(446, 170, 262, 82, 14); x.fill();
+      w.forEach((s, j) => { const on = j === i, k = on ? 1 + 0.3 * Math.exp(-f * 6) : 1; x.save(); x.translate(490 + j * 86 - (j === 2 ? 4 : 0), 202); x.scale(k, k); T(s, 0, 0, on ? 33 : 26, j <= i ? (on ? '#ffe14a' : '#fff') : 'rgba(255,255,255,.35)'); x.restore(); });
+      const m = this.pvp ? 6.5 : 4, q = clamp(this.cd / m, 0, 1); x.fillStyle = 'rgba(255,255,255,.2)'; x.fillRect(462, 234, 230, 7); x.fillStyle = q < 0.3 ? '#ff5a3a' : '#ffd21f'; x.fillRect(462, 234, 230 * q, 7);
+      T(this.mine == null ? '按 1 剪刀・2 石頭・3 布' : '出好了，等對手…', 577, 272, 19, '#fff');
     }
-    if (this.phase === 'show') {
-      const [txt, col] = { win: ['你贏了！對手喝！', '#ffe14a'], lose: ['你輸了…乾一杯！', '#69f0ae'], draw: ['平手，再一拳！', '#fff'] }[this.res];
-      x.font = `900 44px ${FONT}`; x.lineWidth = 8; x.strokeStyle = 'rgba(0,0,0,.65)'; x.strokeText(txt, MW / 2, 236); x.fillStyle = col; x.fillText(txt, MW / 2, 236);
+    if (done) { const [s, c, o] = { win: ['你贏了！對手喝！', '#ffe14a', '#a01010'], lose: ['你輸了…乾一杯！', '#8dffb0', '#0c3a1c'], draw: ['平手，再一拳！', '#ffffff', '#1f4a8a'] }[this.res]; popText(s, 528, 212, 41, c, a - 0.5, o); }
+    { const s = `${st.avatar.name}　勝 ${this.win}・敗 ${this.lose}`; x.font = `bold 20px ${FONT}`; pill(s, 14, 394); }
+    if (dk('lose')) {                                                               // 第一人稱乾杯：苦瓜汁灌下去
+      const k = dk('lose'), p = clamp((a - 1.05) / 1.1, 0, 1); x.fillStyle = `rgba(60,150,50,${0.34 * k})`; x.fillRect(-20, -20, MW + 40, MH + 40); edge('30,90,20', 0.7 * k);
+      x.save(); x.translate(360 + Math.sin(a * 9) * 6, 560 - 170 * k); x.rotate(-0.12 - p * 0.5); glassArt(x, 0, 40, 2.1, 0.95 - p * 0.95, '#8bc34a'); x.fillStyle = '#fff'; x.font = `900 27px ${FONT}`; x.textAlign = 'center'; x.fillText('苦瓜汁', 0, -66); x.restore();
+      T(['咕嚕', '咕嚕咕嚕', '咕嚕咕嚕咕嚕'][Math.min(2, Math.floor(p * 3))], 360, 60, 34, '#eaffd0', '#1c4a12');
     }
-    if (this.phase === 'ready' || (this.msg && this.phase !== 'pick' && this.phase !== 'show')) { x.font = `bold 22px ${FONT}`; x.fillStyle = '#fff'; x.fillText(this.msg, MW / 2, 236); }
+    x.restore();
   },
 };
 
