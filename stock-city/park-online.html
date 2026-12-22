@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>台股大公園 Online</title>
 <meta name="claude:search" content="台股大公園 Online 是一個台灣股民幽默風格的 3D 低多邊形網頁小遊戲原型。玩家建立角色後在股市大道上走動，兩側是寫著漲跌幅的個股大樓，漲停發紅光、跌停發綠光冒煙；可以到報紙攤領報紙、在公園長椅蓋報紙躺平、在韭菜競技場揍外資和主力沙包，旁邊有復古 080 風格的「大公園里民活動中心」聊天室。">
 <script src="https://cdn.tailwindcss.com/3.4.16"></script>
@@ -23,23 +23,60 @@
   .coarse-only{display:none}
   .coarse .coarse-only{display:block}
   .coarse .fine-only{display:none}
+  .m-only{display:none}
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+  /* ===== 手機版（觸控裝置）：精簡狀態列、功能收進選單、聊天室改成上方抽屜、左搖桿右按鈕 ===== */
+  .coarse .m-only{display:inline-flex}
+  .coarse .m-hide{display:none!important}
+  .coarse #sb{flex-wrap:nowrap;gap:6px;padding:4px 6px;padding-top:max(4px,env(safe-area-inset-top));font-size:12px;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+  .coarse #sb::-webkit-scrollbar{display:none}
+  .coarse #sbTitle{font-size:14px}
+  .coarse #sb button{min-height:28px;height:28px;padding:0 8px;font-size:12px;border-radius:8px}
+  .coarse #sb .btn80{min-height:28px;padding:0 6px}
+  .coarse #sb > *{flex-shrink:0}
+  .coarse #bChat.unread::after{content:"";display:inline-block;width:8px;height:8px;margin-left:4px;border-radius:50%;background:#ff3b3b;vertical-align:middle}
+  .coarse #side{top:calc(40px + env(safe-area-inset-top));right:6px;font-size:12px;gap:4px}
+  .coarse #side:not(.open){display:none!important}
+  .coarse #side button{height:34px;padding:0 8px}
+  .coarse #chat{left:6px;right:6px;width:auto;top:calc(40px + env(safe-area-inset-top));bottom:auto;height:min(44vh,340px)!important;font-size:14px}
+  .coarse #chat.folded{display:none}
+  .coarse #log{font-size:14px}
+  .coarse #hint{bottom:calc(150px + env(safe-area-inset-bottom));font-size:14px;padding:6px 12px;max-width:92vw;white-space:normal;text-align:center}
+  .coarse #arenaTip{bottom:calc(196px + env(safe-area-inset-bottom));font-size:12px}
+  .coarse #toast{top:calc(46px + env(safe-area-inset-top))}
+  .coarse #mk h2{font-size:22px}
+  .coarse #mk .p-5{padding:12px 14px 6px}
+  .coarse #mini{padding:4px}
+  .coarse #mini > div{padding:8px}
+  .coarse #miniCv{width:auto;height:auto;max-width:100%;max-height:calc(100dvh - 130px);margin:0 auto;display:block}
+  .coarse #miniHelp{font-size:12px}
+  @media (orientation:landscape){
+    .coarse #chat{right:auto;width:min(44vw,380px);height:auto!important;bottom:6px}
+    .coarse #hint{bottom:calc(96px + env(safe-area-inset-bottom))}
+    .coarse #arenaTip{bottom:calc(140px + env(safe-area-inset-bottom))}
+    .coarse #mk{left:8px;right:auto;top:8px;bottom:8px;width:min(380px,52vw);max-height:none}
+    .coarse #joy{bottom:16px!important}
+    .coarse #mini > div{max-width:min(760px,calc((100dvh - 120px) * 1.64 + 20px))}
+  }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 
 <!-- 頂部狀態列 -->
-<div class="fixed top-0 inset-x-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 bg-slate-900/85 text-white text-sm">
-  <span class="text-lg font-black tracking-wide">台股大公園 <span class="text-red-400">Online</span></span>
-  <span>暱稱 <b id="sbName" class="text-lime-300">少年股神</b></span>
-  <span>報紙 <b id="sbPaper" class="text-yellow-300">0</b> 份</span>
-  <span>所在 <b id="sbArea" class="text-sky-300">股市大道</b></span>
-  <span>行情 <b id="sbMkt" class="text-orange-300">示範資料</b></span>
-  <span>錢包 <b id="sbCash" class="text-amber-300">0</b> 元</span>
+<div id="sb" class="fixed top-0 inset-x-0 z-20 flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 bg-slate-900/85 text-white text-sm">
+  <span id="sbTitle" class="text-lg font-black tracking-wide m-hide">台股大公園<span class="text-red-400 m-hide"> Online</span></span>
+  <span class="m-hide">暱稱 <b id="sbName" class="text-lime-300">少年股神</b></span>
+  <span><span class="m-hide">報紙 </span><span class="m-only">📰</span><b id="sbPaper" class="text-yellow-300">0</b><span class="m-hide"> 份</span></span>
+  <span class="m-hide">所在 <b id="sbArea" class="text-sky-300">股市大道</b></span>
+  <span class="m-hide">行情 <b id="sbMkt" class="text-orange-300">示範資料</b></span>
+  <span><span class="m-hide">錢包 </span><span class="m-only">💰</span><b id="sbCash" class="text-amber-300">0</b><span class="m-hide"> 元</span></span>
   <span id="sbNet" class="text-slate-300">單機模式</span>
-  <button id="sndBtn" type="button" aria-pressed="false" class="px-2 rounded bg-white/15 hover:bg-white/30">🔇 音效關</button>
+  <button id="sndBtn" type="button" aria-pressed="false" aria-label="音效開關" class="px-2 rounded bg-white/15 hover:bg-white/30">🔇<span class="m-hide"> 音效關</span></button>
+  <button id="bFull" type="button" class="m-only hidden items-center px-2 rounded bg-white/15" aria-label="全螢幕橫向">⛶</button>
+  <button id="bMore" type="button" class="m-only items-center px-2 rounded bg-amber-600 font-bold ml-auto" aria-expanded="false">🎉功能</button>
   <span class="fine-only text-slate-300">WASD 移動 · E 互動 · Space 揮拳 · M 撒錢 · C 超跑 · V 雞排 · R 暴發戶 · B 抽菸 · N 喝酒 · F 翻桌</span>
-  <button id="bChat" class="ml-auto btn80 text-sm">里民活動中心</button>
+  <button id="bChat" class="ml-auto btn80 text-sm"><span class="m-hide">里民活動中心</span><span class="m-only">💬聊天</span></button>
 </div>
 
 <!-- 大公園里民活動中心（聊天室） -->
@@ -116,8 +153,8 @@
 
 <!-- 觸控操作 -->
 <div class="coarse-only">
-  <div id="joy" class="fixed right-5 bottom-28 w-[120px] h-[120px] rounded-full bg-white/20 border-2 border-white/50 z-10" style="touch-action:none"><i id="knob" class="absolute left-[35px] top-[35px] w-[50px] h-[50px] rounded-full bg-white/70"></i></div>
-  <div class="fixed right-5 bottom-6 z-10 flex gap-2">
+  <div id="joy" class="fixed left-5 bottom-[calc(16px+env(safe-area-inset-bottom))] w-[120px] h-[120px] rounded-full bg-white/20 border-2 border-white/50 z-10" style="touch-action:none"><i id="knob" class="absolute left-[35px] top-[35px] w-[50px] h-[50px] rounded-full bg-white/70"></i></div>
+  <div class="fixed right-4 bottom-[calc(20px+env(safe-area-inset-bottom))] z-10 flex gap-2 items-end">
     <button id="tE" class="w-16 h-16 rounded-full bg-black/60 text-white font-bold border-2 border-white/50">E</button>
     <button id="tP" class="w-16 h-16 rounded-full bg-red-600/80 text-white font-bold border-2 border-white/50">揮拳</button>
   </div>
@@ -129,6 +166,7 @@
     <div class="flex-1 overflow-auto p-5 pb-2">
       <h2 class="text-3xl font-black leading-tight">建立你的股民</h2>
       <p class="text-slate-600 mt-1 mb-3">換好裝就能走進台股世界，右邊看得到你的樣子。</p>
+      <a id="lineTip" href="#" class="hidden mb-3 rounded-lg bg-amber-100 border border-amber-300 px-3 py-2 text-sm text-amber-900 font-bold">📱 LINE 裡面不能橫向玩，點這裡改用手機瀏覽器開 →</a>
       <label for="nick" class="block font-bold mb-1">暱稱</label>
       <input id="nick" maxlength="10" value="少年股神" class="w-full text-base rounded-lg border border-slate-300 px-3 py-2 bg-white/90">
       <div class="font-bold mt-3 mb-1">角色稱號</div>
@@ -164,6 +202,10 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 if (matchMedia('(pointer:coarse)').matches) document.body.classList.add('coarse');
+if (/\bLine\//i.test(navigator.userAgent)) {   // LINE 內建瀏覽器：加 openExternalBrowser=1 會改用手機預設瀏覽器開
+  const u = new URL(location.href); u.searchParams.set('openExternalBrowser', '1');
+  const a = $('lineTip'); a.href = u.toString(); a.classList.remove('hidden'); a.classList.add('block');
+}
 
 /* ===================================================================
  * 1. 核心資料（擴充時改這裡就好）
@@ -2037,7 +2079,7 @@ let soundOn = false; try { soundOn = localStorage.getItem('stockpark.sound') ===
 function setSound(on) {
   soundOn = on; try { localStorage.setItem('stockpark.sound', on ? '1' : '0'); } catch (e) {}
   if (on) ac();
-  $('sndBtn').textContent = on ? '🔊 音效開' : '🔇 音效關'; $('sndBtn').setAttribute('aria-pressed', on);
+  $('sndBtn').innerHTML = on ? '🔊<span class="m-hide"> 音效開</span>' : '🔇<span class="m-hide"> 音效關</span>'; $('sndBtn').setAttribute('aria-pressed', on);
 }
 const ac = () => { if (!AC) try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} };
 addEventListener('pointerdown', ac, { once: true }); addEventListener('keydown', ac, { once: true });
@@ -2127,6 +2169,7 @@ const myStatus = () => statusOf(pos, mode === 'sleep');
 const log = $('log');
 function addLine(html) {
   const p = document.createElement('p'); p.className = 'mb-0.5 break-all'; p.innerHTML = html;
+  if (!chatOpen) $('bChat').classList.add('unread');
   log.appendChild(p); while (log.children.length > 150) log.firstChild.remove(); log.scrollTop = log.scrollHeight;
 }
 const hhmm = (t = Date.now()) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -2161,11 +2204,29 @@ function setChatOpen(open) {
   $('body80').style.display = open ? '' : 'none'; $('chatF').style.display = open ? '' : 'none';
   $('chat').style.height = open ? '' : 'auto'; $('bFold').textContent = open ? '收合' : '展開';
   $('bFold').setAttribute('aria-label', open ? '收合聊天室' : '展開聊天室');
+  $('chat').classList.toggle('folded', !open); if (open) $('bChat').classList.remove('unread');
 }
-let chatOpen = innerWidth > 640;
+let chatOpen = innerWidth > 640 && !document.body.classList.contains('coarse');
 setChatOpen(chatOpen);
 $('bFold').addEventListener('click', () => setChatOpen(chatOpen = !chatOpen));
-$('bChat').addEventListener('click', () => { setChatOpen(chatOpen = true); $('msg').focus(); });
+$('bChat').addEventListener('click', () => {
+  if (document.body.classList.contains('coarse')) { setChatOpen(chatOpen = !chatOpen); if (chatOpen) { $('side').classList.remove('open'); $('bMore').setAttribute('aria-expanded', 'false'); } return; }
+  setChatOpen(chatOpen = true); $('msg').focus();
+});
+$('bMore').addEventListener('click', () => {
+  const o = $('side').classList.toggle('open'); $('bMore').setAttribute('aria-expanded', o);
+  if (o && document.body.classList.contains('coarse')) setChatOpen(chatOpen = false);
+});
+{ // 全螢幕＋鎖橫向（Android Chrome 支援；iPhone／LINE 內建瀏覽器不支援就不顯示）
+  const el = document.documentElement, can = !!el.requestFullscreen && !!screen.orientation?.lock;
+  if (can) $('bFull').classList.remove('hidden');
+  $('bFull').addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) { screen.orientation.unlock?.(); await document.exitFullscreen(); return; }
+      await el.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape');
+    } catch (e) { toast('這個瀏覽器不能鎖橫向，請直接把手機轉橫（記得打開自動旋轉）'); }
+  });
+}
 
 /* ===================================================================
  * 15. 互動（E 鍵）、揮拳（Space）
@@ -2284,7 +2345,19 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 let drag = null;
-canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; canvas.setPointerCapture(e.pointerId); $('msg').blur(); });
+const touches = new Map(); let pinch = 0;
+canvas.addEventListener('pointerdown', e => {
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); drag = null; }
+  else drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  canvas.setPointerCapture(e.pointerId); $('msg').blur();
+  if (document.body.classList.contains('coarse')) { $('side').classList.remove('open'); $('bMore').setAttribute('aria-expanded', 'false'); }
+});
+canvas.addEventListener('pointermove', e => {
+  if (!touches.has(e.pointerId)) return; touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touches.size === 2 && pinch) { const [a, b] = [...touches.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); cam.dist = clamp(cam.dist * pinch / d, 5, 30); pinch = d; }
+});
+['pointerup', 'pointercancel'].forEach(ev => canvas.addEventListener(ev, e => { touches.delete(e.pointerId); if (touches.size < 2) pinch = 0; if (drag?.id === e.pointerId) drag = null; }));
 canvas.addEventListener('pointermove', e => {
   if (!drag || e.pointerId !== drag.id) return;
   cam.yaw -= (e.clientX - drag.x) * 0.006; cam.pitch = clamp(cam.pitch + (e.clientY - drag.y) * 0.004, 0.1, 1.25);
@@ -2424,7 +2497,7 @@ function loop() {
   // --- 第三人稱鏡頭（斜後方跟隨） ---
   if (!st.entered) {                 // 預覽鏡頭：正面近拍，角色偏右（手機偏上），讓開左邊面板
     const W = innerWidth, H = innerHeight;
-    camera.position.set(pos.x, 2.4, pos.z + 6.6); camera.lookAt(pos.x, 1.55, pos.z);
+    camera.position.set(pos.x, 2.4, pos.z + (W < 768 ? 9.5 : 6.6)); camera.lookAt(pos.x, 1.55, pos.z);
     if (W >= 768) camera.setViewOffset(W, H, -W * 0.2, 0, W, H); else camera.setViewOffset(W, H, 0, H * 0.25, W, H);
   } else {
   if (camera.view?.enabled) camera.clearViewOffset();
