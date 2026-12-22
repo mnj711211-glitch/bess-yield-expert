@@ -22,10 +22,10 @@ sock.on('connect', () => {
       await wait(2500);
       Object.assign(me, { x: 34, y: 0.45, z: -17, yaw: Math.PI }); await wait(800);
       for (let i = 0; i < 4; i++) { sock.emit('punch'); await wait(600); }
-      Object.assign(me, { x: 30, y: 0, z: 4 });
-      await new Promise(r => sock.emit('bench', { i: 0, on: true }, x => { console.log('搶長椅', x.ok ? '成功' : '失敗'); r(); }));
+      Object.assign(me, { x: 30, y: 0, z: 5.5 }); await wait(300);
+      await new Promise(r => sock.emit('start_sleep', { bench: 0, gear: 'box' }, x => { console.log('搶長椅', x.ok ? '成功' : '失敗'); r(); }));
       await wait(4000);
-      await new Promise(r => sock.emit('bench', { i: 0, on: false }, r));
+      await new Promise(r => sock.emit('wake_up', {}, x => { console.log('睡醒，津貼', x.coins); r(); }));
       Object.assign(me, { x: 4, y: 0, z: 10 });
       await wait(1500);
     }

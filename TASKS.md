@@ -25,6 +25,7 @@
 | 4 | 台股大公園 Online 單機原型（依新規格：廣達漲停、韭菜頭飾、外資／主力沙包 -999、080 交易大廳、頂部狀態列） | Claude | 開 stock-city/park-online.html 或 artifact 台股大公園 Online；報紙攤 E 領報紙、長椅 E 躺平、擂台 Space 揍沙包 |
 | 5 | 台股大公園 Online 第四階段：Socket.io 多人伺服器＋證交所即時行情 | Claude | `cd stock-city/server; npm install; npm start` 開 localhost:3020，開兩個分頁或 `npm run fake` 放模擬玩家；已部署 https://stock-park-online.onrender.com（Render 免費、手動部署） |
 | 5b | 台股大公園 Online：多空對決漆彈射擊（漆彈槍、漆漬物件池、染色、多空計分、連線同步） | Claude | 改 stock-city/park-online.html、server/server.js；進公園或擂台按 G 拿槍，左鍵／Space 射、Q 換色；手機從「功能」拿槍、按「射擊」 |
+| 5c | 台股大公園 Online：睡公園掛網賺津貼（伺服器計時、4 種睡眠裝備、斷線補發、路人接濟） | Claude | 改 stock-city/park-online.html、server/；進公園按「鋪紙箱睡覺」或點長椅／空地，醒來領津貼 |
 
 ## 完成
 

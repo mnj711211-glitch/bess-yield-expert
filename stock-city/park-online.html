@@ -36,6 +36,7 @@
   .coarse #sb > *{flex-shrink:0}
   .coarse #bChat.unread::after{content:"";display:inline-block;width:8px;height:8px;margin-left:4px;border-radius:50%;background:#ff3b3b;vertical-align:middle}
   .coarse #side{top:calc(40px + env(safe-area-inset-top));right:6px;font-size:12px;gap:4px}
+  .coarse #sleepBar{bottom:calc(150px + env(safe-area-inset-bottom));font-size:13px}
   .coarse #paintHud{left:6px;top:calc(40px + env(safe-area-inset-top));width:172px;font-size:12px;padding:6px}
   .coarse #side:not(.open){display:none!important}
   .coarse #side button{height:34px;padding:0 8px}
@@ -56,6 +57,7 @@
   @media (orientation:landscape){
     .coarse #chat{right:auto;width:min(44vw,380px);height:auto!important;bottom:6px}
     .coarse #hint{bottom:calc(96px + env(safe-area-inset-bottom))}
+    .coarse #sleepBar{bottom:calc(10px + env(safe-area-inset-bottom));max-width:52vw}
     .coarse #arenaTip{bottom:calc(140px + env(safe-area-inset-bottom))}
     .coarse #mk{left:8px;right:auto;top:8px;bottom:8px;width:min(380px,52vw);max-height:none}
     .coarse #joy{bottom:16px!important}
@@ -128,6 +130,28 @@
     <button data-rich="smoke" class="px-2 h-9 rounded-lg bg-white/15 hover:bg-white/30 text-amber-100 font-bold">🚬 抽菸 <kbd class="fine-only text-xs opacity-70">B</kbd></button>
     <button data-rich="drink" class="px-2 h-9 rounded-lg bg-white/15 hover:bg-white/30 text-amber-100 font-bold">🍺 喝酒 <kbd class="fine-only text-xs opacity-70">N</kbd></button>
   </div>
+</div>
+<!-- 睡公園掛網：鋪床／裝備／醒來領津貼 -->
+<div id="sleepBar" class="hidden fixed left-1/2 -translate-x-1/2 bottom-[4.4rem] z-20 max-w-[94vw] text-white text-sm font-bold">
+  <div id="sleepOff" class="hidden">
+    <div id="gearList" class="hidden mb-1.5 grid grid-cols-2 gap-1.5 p-2 rounded-xl bg-slate-900/90"></div>
+    <div class="flex gap-1.5 justify-center whitespace-nowrap">
+      <button id="bedGo" type="button" class="px-4 h-11 rounded-xl bg-amber-700 hover:bg-amber-600 shadow">📦 鋪紙箱睡覺</button>
+      <button id="gearBtn" type="button" class="px-3 h-11 rounded-xl bg-slate-900/85 hover:bg-slate-700 shadow" aria-label="選擇睡眠裝備"></button>
+    </div>
+  </div>
+  <div id="sleepOn" class="hidden flex-col items-center gap-1.5 rounded-xl bg-indigo-950/90 p-2.5 text-center shadow">
+    <div id="sleepTxt" style="font-variant-numeric:tabular-nums"></div>
+    <button id="wakeBtn" type="button" class="mt-1.5 px-4 h-11 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900">☀️ 醒來並領取津貼</button>
+  </div>
+</div>
+<button id="bedBtn" type="button" class="hidden fixed z-20 -translate-x-1/2 -translate-y-full px-3 h-11 rounded-xl bg-amber-700 text-white font-bold shadow whitespace-nowrap">📦 在這裡鋪床</button>
+<button id="tipBtn" type="button" class="hidden fixed z-10 -translate-x-1/2 px-3 h-10 rounded-full bg-yellow-300 text-slate-900 text-sm font-bold shadow whitespace-nowrap"></button>
+<div id="payCard" class="hidden fixed z-30 left-1/2 -translate-x-1/2 top-[22%] w-[min(360px,92vw)] rounded-2xl bg-amber-50 text-slate-900 border-4 border-amber-500 p-4 text-center shadow-2xl" role="status">
+  <div class="text-3xl">🌞💰</div>
+  <p id="payText" class="mt-1 text-lg font-black leading-snug"></p>
+  <p id="paySub" class="mt-1 text-sm text-slate-600"></p>
+  <button id="payOk" type="button" class="mt-3 px-6 h-11 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold">收下</button>
 </div>
 <!-- 漆彈：多空命中計分條（進競技場／公園才出現） -->
 <div id="paintHud" class="hidden fixed left-2 top-[4.6rem] z-10 w-[230px] rounded-xl bg-slate-900/80 text-white p-2 text-sm" role="group" aria-label="多空漆彈命中計分">
@@ -2670,6 +2694,245 @@ document.querySelectorAll('[data-paint]').forEach(b => b.addEventListener('click
 $('bGun').addEventListener('click', e => { toggleGun(); e.currentTarget.blur(); });
 
 /* ===================================================================
+ * 8f. 😴 睡公園掛網賺津貼
+ *   連線：start_sleep → 伺服器記 sleepStartTime；wake_up → 伺服器用時間戳記結算（分頁切到背景、畫面停住都照算）。
+ *         斷線時伺服器先結算存著，重連後補發，還躺著就自動接著睡。
+ *   單機：同一套公式，用 Date.now() 的時間差計算，不靠 setInterval 累加。
+ *   每個角色：ch.isSleeping、ch.sleepGear（裝備）、ch.sleepT0（開始時間），外觀由 lieDown() 統一處理
+ * =================================================================== */
+const SLEEP_RATE = 0.2, SLEEP_MAX = 8 * 3600;                                   // 每秒 0.2 元（草地 15 分鐘 = 180 元）、單次最多 8 小時；要和 server.js 一致
+const GEAR = {
+  grass: { name: '草地', icon: '🌱', mult: 1 },
+  paper: { name: '舊報紙', icon: '📰', mult: 1.2, note: '每睡一次用 1 份' },
+  box: { name: '頂級紙箱', icon: '📦', mult: 1.5, price: 120 },
+  tent: { name: '豪宅帳篷', icon: '⛺', mult: 2, price: 600 },
+};
+const TIP = 5;
+/* ---------- 身上蓋的東西（全部角色共用材質） ---------- */
+const coverMat = (w, h, draw) => { const m = new THREE.MeshLambertMaterial({ map: canvasTex(w, h, draw) }); m.userData.shared = true; return m; };
+const COVER = {
+  grass: coverMat(128, 180, (x, w, h) => { x.fillStyle = '#4c9a3f'; x.fillRect(0, 0, w, h); for (let i = 0; i < 160; i++) { x.fillStyle = pick(['#3b7d31', '#6bbf55', '#2f6a28']); x.fillRect(rnd(0, w), rnd(0, h), 3, rnd(6, 14)); } x.fillStyle = '#fff'; x.font = `bold 26px ${FONT}`; x.textAlign = 'center'; x.fillText('草皮棉被', w / 2, h / 2); }),
+  paper: coverMat(128, 180, (x, w, h) => {
+    x.fillStyle = '#fbfaf5'; x.fillRect(0, 0, w, h); x.fillStyle = '#111'; x.font = `bold 44px ${FONT}`; x.textAlign = 'center'; x.fillText('新聞', w / 2, 52);
+    x.fillRect(10, 64, w - 20, 4); x.fillStyle = '#999'; for (let i = 0; i < 9; i++) x.fillRect(12, 78 + i * 10, rnd(60, 104), 4);
+  }),
+  box: coverMat(128, 180, (x, w, h) => {
+    x.fillStyle = '#c4965a'; x.fillRect(0, 0, w, h); x.fillStyle = '#e8d9b0'; x.fillRect(w / 2 - 11, 0, 22, h); x.strokeStyle = '#8a6232'; x.lineWidth = 5; x.strokeRect(3, 3, w - 6, h - 6);
+    x.fillStyle = '#5a3510'; x.textAlign = 'center'; x.font = `900 27px ${FONT}`; x.fillText('頂級豪宅', w / 2, 76); x.font = `bold 19px ${FONT}`; x.fillText('小心輕放', w / 2, 112); x.fillText('↑ 套牢中 ↑', w / 2, 142);
+  }),
+};
+COVER.tent = COVER.paper;
+/* ---------- 豪宅帳篷：蓋住下半身，頭露在外面 ---------- */
+const TENT_MAT = [lam(0xe0a526, { side: THREE.DoubleSide }), lam(0x8d5a2b), coverMat(256, 96, (x, w, h) => { x.fillStyle = '#7b1e2b'; x.fillRect(0, 0, w, h); x.strokeStyle = '#ffd84a'; x.lineWidth = 8; x.strokeRect(5, 5, w - 10, h - 10); x.fillStyle = '#ffd84a'; x.font = `900 50px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('公園帝寶', w / 2, h / 2 + 3); })];
+const TENT_GEO = [new THREE.PlaneGeometry(1.75, 1.6), new THREE.BoxGeometry(0.06, 0.06, 1.7), new THREE.PlaneGeometry(1.1, 0.4)];
+{ // 後面的三角布
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-0.9, 0, 0, 0.9, 0, 0, 0, 1.5, 0], 3)); g.computeVertexNormals(); TENT_GEO.push(g);
+}
+function tentModel() {
+  const g = new THREE.Group(), add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+  const tilt = Math.atan2(1.5, 0.9);
+  [-1, 1].forEach(s => { const o = add(TENT_GEO[0], TENT_MAT[0], s * 0.45, 0.75, 0); o.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-s * Math.cos(tilt), Math.sin(tilt), 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(Math.sin(tilt), s * Math.cos(tilt), 0))); });
+  add(TENT_GEO[1], TENT_MAT[1], 0, 1.5, 0); add(TENT_GEO[3], TENT_MAT[0], 0, 0, 0.8);
+  add(TENT_GEO[2], TENT_MAT[2], 0, 1.72, -0.82).rotation.y = Math.PI;
+  return g;
+}
+/** 依裝備換上被子、墊紙箱、帳篷 */
+function setBed(ch, kind, gear) {
+  const g = GEAR[gear] ? gear : 'paper';
+  ch.paper.visible = !!kind; ch.cardboard.visible = kind === 'ground' && (g === 'box' || g === 'tent');
+  if (kind) { ch.paper.material = COVER[g]; ch.paper.scale.set(g === 'box' ? 1.12 : 1, 1, g === 'box' ? 4 : 1); }
+  if (kind && g === 'tent') { ch.tent ??= tentModel(); ch.tent.position.set(0, 0, 0.55); ch.tent.scale.setScalar(kind === 'bench' ? 1.3 : 1); ch.root.add(ch.tent); } else ch.tent?.parent?.remove(ch.tent);
+}
+/* ---------- 頭頂飄 Z：每人 3 個，循環往上飄 ---------- */
+const Z_TEX = canvasTex(64, 64, x => { x.font = `900 56px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 9; x.lineJoin = 'round'; x.strokeStyle = '#fff'; x.strokeText('Z', 32, 34); x.fillStyle = '#3a5bd9'; x.fillText('Z', 32, 34); });
+function sleepFx(ch) {                                                           // animChar 每幀呼叫
+  if (!ch.isSleeping) { if (ch.zs?.[0].visible) ch.zs.forEach(z => z.visible = false); if (ch.sleepTag) { dispose(ch.sleepTag); ch.sleepTag = null; } return; }
+  ch.zs ??= [0, 1, 2].map(() => { const z = new THREE.Sprite(new THREE.SpriteMaterial({ map: Z_TEX, transparent: true, depthWrite: false })); z.renderOrder = 9; ch.root.add(z); return z; });
+  const t = performance.now() / 1000, y0 = ch.pose.position.y + 0.55;
+  ch.zs.forEach((z, i) => {
+    const k = (t / 2.7 + i / 3) % 1; z.visible = true;
+    z.position.set(0.3 + Math.sin(k * 7 + i) * 0.16 + k * 0.35, y0 + k * 1.25, -0.95); z.scale.setScalar(0.28 + k * 0.42); z.material.opacity = Math.min(1, k * 6) * (1 - k * k);
+    z.material.rotation = Math.sin(k * 6) * 0.25;
+  });
+  ch.paper.position.z = 0.27 + Math.sin(t * 1.8) * 0.018;                       // 呼吸起伏
+}
+
+/* ---------- 睡眠狀態與裝備 ---------- */
+let sleepInfo = null, sleepBusy = false, sleepLost = null;                                         // { t0, gear, src: 'server' | 'local', tips }
+const bag = { sel: 'grass', box: false, tent: false };
+try { const b = JSON.parse(localStorage.getItem('stockpark.bed') || '{}'); bag.box = !!b.box; bag.tent = !!b.tent; if (GEAR[b.sel] && (!GEAR[b.sel].price || bag[b.sel])) bag.sel = b.sel; } catch (e) {}
+const saveBag = () => { try { localStorage.setItem('stockpark.bed', JSON.stringify(bag)); } catch (e) {} };
+/** 這台裝置的隨機代碼：斷線後重連，伺服器才知道津貼要補給誰（不會廣播給別人） */
+let sleepKey = ''; 
+try { sleepKey = localStorage.getItem('stockpark.sk') || ''; } catch (e) {}
+if (!/^[0-9a-f]{32}$/.test(sleepKey)) { sleepKey = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('stockpark.sk', sleepKey); } catch (e) {} }
+
+const useGear = () => (bag.sel === 'paper' && st.papers < 1 ? 'grass' : bag.sel);
+const sleepSec = i => Math.min(SLEEP_MAX, Math.max(0, Math.floor((Date.now() - i.t0) / 1000)));
+const sleepPay = (sec, gear) => Math.floor(sec * SLEEP_RATE * GEAR[gear].mult);
+const durTxt = s => s < 60 ? `${s} 秒` : s < 3600 ? `${Math.floor(s / 60)} 分鐘` : `${Math.floor(s / 3600)} 小時 ${Math.floor(s % 3600 / 60)} 分`;
+
+/** 躺下：b 為長椅，null 就睡目前位置的地上 */
+function trySleep(b) {
+  if (mode !== 'walk' || mini || sleepBusy || st.dressing) return;
+  if (riding) { toast('先下車再睡公園'); return; }
+  if (!b && !inPark(pos)) { toast('要在睡公園區才能鋪紙箱'); return; }
+  if (held) dropWeapon();
+  const gear = useGear();
+  if (!NET.joined) { enterSleep(b, gear, 'local'); return; }
+  sleepBusy = true;
+  NET.send('move', { x: pos.x, y: pos.y, z: pos.z, yaw });
+  NET.send('start_sleep', { bench: b ? BENCHES.indexOf(b) : -1, gear }, res => {
+    sleepBusy = false;
+    if (!res?.ok) { toast(res?.reason === 'taken' ? '慢了一步，長椅被搶走了' : '這裡不能睡，走進公園再試一次'); return; }
+    if (mode !== 'walk') { NET.send('wake_up', {}, () => {}); return; }          // 等回覆時被雷劈、變韭菜…就不睡了
+    if (!b) pos.set(res.x, 0, res.z);
+    enterSleep(b, gear, 'server');
+  });
+}
+function enterSleep(b, gear, src) {
+  mode = 'sleep'; bench = b; keys.clear(); sleepInfo = { t0: Date.now(), gear, src, tips: 0 };
+  if (gear === 'paper') st.papers--;
+  if (b) { b.occ = st.avatar.name; pos.set(b.x, 0, b.z); } else { me.root.position.copy(pos); me.root.rotation.y = yaw; }
+  me.sleepGear = gear; me.sleepT0 = sleepInfo.t0; lieDown(me, b ? 'bench' : 'ground', b);
+  say(me, b ? '套牢睡公園中' : '地上比較涼…睡了', 4); hideBedBtn(); $('gearList').classList.add('hidden');
+  updateStatusBar(); sleepUi();
+}
+/** 醒來並結算（按鈕、E、移動都會來這裡） */
+function wake() {
+  if (mode !== 'sleep') return;
+  const b = bench, info = sleepInfo; mode = 'walk'; bench = null; sleepInfo = null;
+  lieDown(me, null);
+  if (b) { b.occ = null; pos.set(b.x + Math.sin(b.r) * 1.4, 0, b.z + Math.cos(b.r) * 1.4); }   // 從長椅正面起身
+  if (info.src === 'local') showPay(localPay(info));
+  else if (!NET.send('wake_up', {}, res => { if (res?.ok) showPay(res); })) { sleepLost = info; toast('目前斷線，津貼會在重新連線後補發'); }
+  sleepUi();
+}
+const localPay = i => { const sec = i.cut ? sleepSec({ t0: i.t0 + Date.now() - i.cut }) : sleepSec(i); return { sec, coins: sleepPay(sec, i.gear), gear: i.gear, tips: i.tips, capped: sec >= SLEEP_MAX }; };
+/** 重新連線：先領斷線前的津貼，還躺著就接著睡 */
+function sleepRejoin(pay) {
+  const was = sleepLost ?? (sleepInfo?.src === 'server' ? sleepInfo : null); sleepLost = null;
+  if (pay) showPay(pay, true); else if (was) showPay(localPay(was), true);        // 伺服器重啟過、查不到紀錄：用本機時間戳記算到斷線為止
+  if (mode !== 'sleep') return;
+  if (sleepInfo.src === 'local') showPay(localPay(sleepInfo), true);             // 單機睡到一半連上伺服器
+  const b = bench, gear = sleepInfo.gear; sleepInfo = { t0: Date.now(), gear, src: 'server', tips: 0 }; me.sleepT0 = sleepInfo.t0;
+  NET.send('move', { x: pos.x, y: pos.y, z: pos.z, yaw });
+  NET.send('start_sleep', { bench: b ? BENCHES.indexOf(b) : -1, gear }, res => {
+    if (res?.ok || mode !== 'sleep') return;
+    sleepInfo.src = 'local'; sleepInfo.t0 = Date.now(); wake(); toast('斷線時長椅被搶走了，換一張吧');
+  });
+}
+
+/* ---------- 結算卡 ---------- */
+const PAY_LINES = ['快去買根香腸吧！', '比當沖好賺，還不用付手續費！', '離財富自由又近了一張長椅！', '阿嬤說要存起來，不要 All in！', '這就是傳說中的被動收入！'];
+let payT = 0;
+function showPay(r, resumed) {
+  if (!r || r.sec < 5) return;
+  addCash(r.coins); if (r.coins) sfx.cash();
+  $('payText').textContent = `${resumed ? '斷線前' : ''}你睡了 ${durTxt(r.sec)}，獲得公園津貼 $${r.coins.toLocaleString()}！${pick(PAY_LINES)}`;
+  $('paySub').textContent = [`${GEAR[r.gear].icon} ${GEAR[r.gear].name} ${GEAR[r.gear].mult} 倍`, r.tips ? `另外收到路人接濟 $${r.tips}` : '', r.capped ? '單次最多計算 8 小時' : ''].filter(Boolean).join('　');
+  $('payCard').classList.remove('hidden'); payT = 12;                            // 用畫面時間倒數：分頁在背景時不會自己消失
+}
+$('payOk').addEventListener('click', () => { payT = 0; $('payCard').classList.add('hidden'); });
+
+/* ---------- 睡覺面板：醒著＝鋪床＋選裝備；睡著＝時間、預估津貼、醒來 ---------- */
+function paintGear() {
+  $('gearList').innerHTML = Object.entries(GEAR).map(([k, g]) => {
+    const own = !g.price || bag[k], on = bag.sel === k;
+    return `<button type="button" data-gear="${k}" aria-pressed="${on}" class="text-left px-3 py-1.5 rounded-lg ${on ? 'bg-amber-300 text-slate-900' : 'bg-white/15 hover:bg-white/25'}"><b>${g.icon} ${g.name} ${g.mult} 倍</b><br><span class="text-xs">${k === 'paper' ? `有 ${st.papers} 份，${g.note}` : own ? (g.price ? '已擁有' : '免費') : `購買 $${g.price}`}</span></button>`;
+  }).join('');
+}
+$('gearList').addEventListener('click', e => {
+  const k = e.target.closest('[data-gear]')?.dataset.gear; if (!k) return; const g = GEAR[k];
+  if (k === 'paper' && st.papers < 1) { toast('沒有報紙了，去公園門口的報紙攤免費領'); return; }
+  if (g.price && !bag[k]) {
+    if (!window.parkWallet(g.price)) { toast(`錢包不夠 $${g.price}，先睡草地存錢吧`); return; }
+    bag[k] = true; toast(`買到${g.name}！津貼變 ${g.mult} 倍`); sfx.cash();
+  }
+  bag.sel = k; saveBag(); paintGear(); sleepUi();
+});
+$('gearBtn').addEventListener('click', () => { paintGear(); $('gearList').classList.toggle('hidden'); });
+$('bedGo').addEventListener('click', e => { e.currentTarget.blur(); const b = BENCHES.find(b => !b.occ && dist2(pos, b.x, b.z) < 2.3); trySleep(b ?? null); });
+$('wakeBtn').addEventListener('click', e => { e.currentTarget.blur(); wake(); });
+function sleepUi() {
+  const asleep = mode === 'sleep' && !!sleepInfo, idle = st.entered && !st.dressing && mode === 'walk' && !mini && !riding && !hasGun() && inPark(pos);
+  $('sleepBar').classList.toggle('hidden', !(asleep || idle)); $('sleepOn').classList.toggle('hidden', !asleep); $('sleepOff').classList.toggle('hidden', !idle);
+  if (asleep) {
+    const s = sleepSec(sleepInfo), g = GEAR[sleepInfo.gear];
+    $('sleepTxt').textContent = `😴 已睡 ${s < 3600 ? `${Math.floor(s / 60)} 分 ${s % 60} 秒` : durTxt(s)}・津貼 $${sleepPay(s, sleepInfo.gear).toLocaleString()}・${g.name} ${g.mult} 倍`;
+  } else if (idle) { const g = GEAR[useGear()]; $('gearBtn').textContent = `${g.icon} ${g.name} ${g.mult} 倍 ▾`; }
+}
+
+/* ---------- 點長椅或空地睡覺 ---------- */
+let bedTap = null, bedSpot = null, bedT = 0;
+function hideBedBtn() { bedSpot = null; $('bedBtn').classList.add('hidden'); }
+canvas.addEventListener('pointerdown', e => { hideBedBtn(); bedTap = e.button === 0 && !hasGun() && !touches.size ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+canvas.addEventListener('pointerup', e => {
+  const t = bedTap; bedTap = null;
+  if (!t || t.id !== e.pointerId || performance.now() - t.t > 350 || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 8 || !st.entered || st.dressing || mode !== 'walk' || mini || riding) return;
+  paintRay.setFromCamera({ x: e.clientX / innerWidth * 2 - 1, y: 1 - e.clientY / innerHeight * 2 }, camera); paintRay.near = 1; paintRay.far = 80;
+  const p = paintRay.intersectObjects(paintStatics, false)[0]?.point; if (!p || !inPark(p)) return;
+  const b = BENCHES.find(b => dist2(p, b.x, b.z) < 1.5), far = dist2(pos, p.x, p.z) > 10;
+  if (b) { if (b.occ) toast(`${b.occ} 在睡這張，換一張吧`); else if (far) toast('太遠了，走近一點再躺'); else trySleep(b); return; }
+  if (far || p.y > 0.3) return;
+  bedSpot = p.clone(); bedT = 3; const B = $('bedBtn'); B.classList.remove('hidden');
+  B.style.left = clamp(e.clientX, 80, innerWidth - 80) + 'px'; B.style.top = clamp(e.clientY, 90, innerHeight - 40) + 'px';
+});
+$('bedBtn').addEventListener('click', () => { if (!bedSpot || mode !== 'walk') return; pos.set(bedSpot.x, 0, bedSpot.z); pushOut(pos); hideBedBtn(); trySleep(null); });
+
+/* ---------- 路人接濟、睡多久的牌子 ---------- */
+let tipTo = null, tipCd = 0;
+function eachSleeper(f) {
+  for (const [id, r] of remotes) if (r.ch.isSleeping) f(r.ch, id, r.name);
+  for (const b of bots) if (b.ch.isSleeping) f(b.ch, 'bot', b.name);
+}
+const headOf = (ch, out) => ch.root.localToWorld(out.set(0, 1.1, -0.95));
+/** 每 0.25 秒：靠近或滑鼠指到就掛「已睡 XX 分鐘」；最近的一位出現接濟按鈕 */
+function sleepNear() {
+  let best = 4.5; tipTo = null;
+  const mouse = !document.body.classList.contains('coarse'); if (mouse) paintRay.setFromCamera({ x: trigger.x / innerWidth * 2 - 1, y: 1 - trigger.y / innerHeight * 2 }, camera);
+  eachSleeper((ch, id, name) => {
+    const d = dist2(pos, ch.root.position.x, ch.root.position.z), hover = mouse && paintRay.ray.distanceToPoint(headOf(ch, chestTmp).setY(ch.pose.position.y)) < 1.1;
+    const min = d < 5 || hover ? Math.floor(Math.max(0, Date.now() - (ch.sleepT0 ?? Date.now())) / 60000) : -1;
+    if (min !== (ch.sleepTag?.userData.min ?? -1)) {
+      dispose(ch.sleepTag); ch.sleepTag = null;
+      if (min >= 0) { ch.sleepTag = textSprite(`正在睡公園（已睡 ${min} 分鐘）`, { fg: '#fff', bg: 'rgba(30,50,120,.85)', size: 32, scale: 0.0105 }); ch.sleepTag.userData.min = min; ch.sleepTag.position.y = ch.topY - 0.8; ch.root.add(ch.sleepTag); }
+    }
+    if (d < best && mode === 'walk' && !mini && st.entered && !st.dressing) { best = d; tipTo = { ch, id, name }; }
+  });
+  $('tipBtn').classList.toggle('hidden', !tipTo); if (tipTo) $('tipBtn').textContent = `🪙 丟 $${TIP} 接濟 ${tipTo.name}`;
+}
+$('tipBtn').addEventListener('click', e => {
+  e.currentTarget.blur(); const t = tipTo; if (!t || tipCd > 0) return;
+  if (!window.parkWallet(TIP)) { toast(`錢包不夠 $${TIP}，你比他更需要接濟`); return; }
+  tipCd = 2.2;
+  if (!NET.send('tip', { to: t.id }, res => { if (!res?.ok) { addCash(TIP); toast(res?.reason === 'cd' ? '慢一點，銅板還在飛' : '對方剛好醒了，錢退回錢包'); } })) {
+    tipFx(me, t.ch); say(t.ch, '謝謝大德…', 3); sys(`${st.avatar.name} 丟了 $${TIP} 接濟睡公園的 ${t.name}`);
+  }
+});
+function tipFx(from, to) {
+  if (!to) return; const p = headOf(to, new THREE.Vector3());
+  if (dist2(pos, p.x, p.z) > 40) return;
+  burst(p.x, p.y + 0.5, p.z, { colors: [0xffd700, 0xfff3a0], n: 8, speed: 2.4, life: 0.8, grav: 8, size: 0.8 }); if (from) startAttack(from, null); sfx.cash();
+}
+function onTip(d) {
+  if (!d) return;
+  const to = d.to === 'bot' ? bots.find(b => b.spot === 'bench')?.ch : chOf(d.to);
+  tipFx(chOf(d.from), to); if (to) say(to, '謝謝大德…', 3);
+  if (d.to === NET.id) { addCash(d.n); if (sleepInfo) sleepInfo.tips += d.n; toast(`${d.name} 丟了 $${d.n} 接濟你`); }
+}
+/** 別人躺下的裝備與時間（姿勢由 state 的長椅編號決定） */
+function onSleep(d) { const r = remotes.get(d?.id); if (r && d.on) { r.ch.sleepGear = d.gear; r.ch.sleepT0 = Date.now() - (d.sec ?? 0) * 1000; if (r.ch.isSleeping) setBed(r.ch, r.bench === -2 ? 'ground' : 'bench', d.gear); } }
+
+const sleepV = new THREE.Vector3();
+function sleepTick(dt) {
+  tipCd -= dt;
+  if (payT > 0 && (payT -= dt) <= 0) $('payCard').classList.add('hidden');
+  if (bedSpot && (bedT -= dt) <= 0) hideBedBtn();
+  if (tipTo) { headOf(tipTo.ch, sleepV).project(camera); const b = $('tipBtn').style; b.left = clamp((sleepV.x + 1) / 2 * innerWidth, 90, innerWidth - 90) + 'px'; b.top = clamp((1 - sleepV.y) / 2 * innerHeight + 26, 90, innerHeight - 250) + 'px'; b.visibility = sleepV.z < 1 ? '' : 'hidden'; }
+}
+
+/* ===================================================================
  * 9. 煙霧粒子（跌停冒煙）
  * =================================================================== */
 const fx = [];
@@ -2704,11 +2967,7 @@ function makeChar(o) {
   const head = new THREE.Group(); head.name = 'head'; pose.add(head);
   const hat = new THREE.Group(); hat.name = 'hatSlot'; pose.add(hat);
   // 蓋在身上的白色「新聞」報紙
-  const paperTex = canvasTex(128, 180, (x, w, h) => {
-    x.fillStyle = '#fbfaf5'; x.fillRect(0, 0, w, h); x.fillStyle = '#111'; x.font = `bold 44px ${FONT}`; x.textAlign = 'center'; x.fillText('新聞', w / 2, 52);
-    x.fillRect(10, 64, w - 20, 4); x.fillStyle = '#999'; for (let i = 0; i < 9; i++) x.fillRect(12, 78 + i * 10, rnd(60, 104), 4);
-  });
-  const paper = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.4, 0.03), new THREE.MeshLambertMaterial({ map: paperTex }));
+  const paper = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.4, 0.03), COVER.paper);          // 蓋什麼由 setBed() 依睡眠裝備換
   paper.position.set(0, 1.15, 0.27); paper.visible = false; pose.add(paper);
   // 睡地上時墊在身下的紙箱
   const cardboard = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.4, 0.05), mat(0xb98a52));
@@ -3066,7 +3325,7 @@ function animChar(ch, dt, moving) {
   if (ch.tail) ch.tail.rotation.y = Math.sin(performance.now() * 0.001 * ch.tailWag) * (moving ? 0.7 : 0.4);   // 黃金獵犬搖尾巴
   if (ch.weaponId === 'saw') ch.weapon.position.x = Math.sin(performance.now() * 0.09) * 0.02;   // 電鋸微震
   if (ch.gun && !ch.car && ch.pose.rotation.x === 0) gunPose(ch, dt);
-  vices(ch, dt); kusoChar(ch, dt); paintChar(ch, dt);
+  vices(ch, dt); kusoChar(ch, dt); paintChar(ch, dt); sleepFx(ch);
   const R = ch.root.position;
   if (ch.car) {                    // 坐在超跑裡：腿往前伸、雙手握方向盤；開動時車尾噴排氣
     ch.legL.rotation.x = ch.legR.rotation.x = -1.45; ch.pose.position.y = -0.3;
@@ -3104,7 +3363,7 @@ function lieDown(ch, kind, b) {
   if (kind === 'bench') { ch.root.position.set(b.x, 0, b.z); ch.root.rotation.y = b.r + Math.PI / 2; }
   if (kind) { ch.pose.rotation.x = -Math.PI / 2; ch.pose.position.set(0, kind === 'bench' ? 0.8 : 0.3, 1.05); }
   else { ch.pose.rotation.x = 0; ch.pose.position.set(0, 0, 0); }
-  ch.paper.visible = !!kind; ch.cardboard.visible = kind === 'ground';
+  ch.isSleeping = !!kind; setBed(ch, kind, ch.sleepGear);
 }
 
 /* ===================================================================
@@ -3151,16 +3410,14 @@ const sfx = {
 let me;
 const pos = new THREE.Vector3(0, 0, 12);       // 出生在廣場中央
 let yaw = Math.PI, mode = 'walk', bench = null; // mode: walk / sleep；bench 為 null 且在睡 = 睡地上
-let sleepSpot = null;                            // 睡覺位置（Zzz 用）
 const cam = { yaw: 0, pitch: 0.38, dist: 11 };
 const keys = new Set(), joy = { x: 0, y: 0 };
-const zzz = textSprite('Zzz...', { fg: '#3a5bd9', bg: 'rgba(255,255,255,.85)', size: 48, scale: 0.014 }); zzz.visible = false; scene.add(zzz);
 
 const bots = [];
 function spawnBots() {
   for (const d of BOTS) {
     const b = { ...d, ch: makeChar(d), pos: new THREE.Vector3(), yaw: 0, target: null, wait: 0, atk: rnd(1, 3) };
-    if (d.spot === 'bench') { const bb = BENCHES[3]; bb.occ = d.name; lieDown(b.ch, 'bench', bb); b.pos.set(bb.x, 0, bb.z); b.bench = bb; const z = textSprite('Zzz...', { fg: '#3a5bd9', bg: 'rgba(255,255,255,.85)', size: 48, scale: 0.014 }); z.position.set(bb.x, 2.2, bb.z); scene.add(z); }
+    if (d.spot === 'bench') { const bb = BENCHES[3]; bb.occ = d.name; b.ch.sleepGear = 'paper'; b.ch.sleepT0 = Date.now() - 47 * 60000; lieDown(b.ch, 'bench', bb); b.pos.set(bb.x, 0, bb.z); b.bench = bb; }
     if (d.spot === 'roof') { const s = STOCKS_DATA[0], r = s.roofSpot ?? { x: 2.5, z: 2.5 }; b.pos.set(s.x + r.x, s.top, s.z + r.z); b.yaw = Math.PI / 2; }
     if (d.spot === 'arena') { b.pos.set(ARENA.x - 2.5, ARENA_Y, ARENA.z + 0.9); b.yaw = Math.PI; }
     if (d.spot === 'walk') { b.pos.set(-3, 0, -10); b.target = randStreet(); }
@@ -3278,7 +3535,7 @@ const dist2 = (p, x, z) => Math.hypot(p.x - x, p.z - z);
 
 /** 依位置找出目前可做的事 */
 function findAction() {
-  if (mode === 'sleep') return { t: 'E 或移動鍵 起身', f: wake };
+  if (mode === 'sleep') return { t: '', f: wake };                       // 面板上已有「醒來並領取津貼」
   if (mode === 'zap') return { t: '被雷劈成爆炸頭…躺平 5 秒' };
   if (mode === 'box') return { t: '躲在豪宅紙箱裡，今晚睡豪宅（E 或移動鍵 出來）', f: leaveBox };
   if (mode === 'leek') return { t: '被綠棒砸成韭菜，蹦跳中…' };
@@ -3297,10 +3554,10 @@ function findAction() {
   if (nearSki(pos)) return { t: 'E 北海道滑雪', f: () => openMini(skiGame) };
   if (dist2(pos, STAND.x, STAND.z) < 3.8) return { t: 'E 領一份報紙（免費）', f: takePaper };
   for (const b of BENCHES) if (dist2(pos, b.x, b.z) < 2.3)
-    return b.occ ? { t: `${b.occ} 在睡這張，E 改睡旁邊地上`, f: sleepGround } : { t: 'E 躺平睡公園', f: () => sleepOn(b) };
+    return b.occ ? { t: `${b.occ} 在睡這張，E 改睡旁邊地上`, f: () => trySleep(null) } : { t: 'E 躺平睡公園（掛網賺津貼）', f: () => trySleep(b) };
   if (dist2(pos, PAINT_STAND.x, PAINT_STAND.z + 0.6) < 2.4) return hasGun() ? { t: 'E 歸還漆彈槍', f: toggleGun } : { t: 'E 領漆彈槍（多空對決）', f: toggleGun };
   if (hasGun() && !inArena(pos)) return { t: gunHint() };
-  if (inPark(pos)) return { t: 'E 鋪紙箱睡地上', f: sleepGround };
+  if (inPark(pos)) return { t: '', f: () => trySleep(null) };
   if (nearHall(pos)) return { t: '里民活動中心：Enter 打開聊天室' };
   if (inArena(pos)) {
     for (const w of WEAPONS) { const r = RACK[w.id]; if (dist2(pos, r.x, r.z) < 1.9) return held === w.id ? { t: `E 放回 ${w.name}`, f: dropWeapon } : r.holder.visible ? { t: `E ${held ? '換成' : '拿起'} ${w.name}`, f: () => takeWeapon(w.id) } : null; }
@@ -3312,39 +3569,7 @@ function findAction() {
 const gunHint = () => document.body.classList.contains('coarse') ? '點畫面或按「射擊」發射漆彈' : '左鍵／Space 射漆彈｜Q 換色｜右鍵拖曳轉鏡頭｜G 收槍';
 let action = null;
 const doAction = () => { action = findAction(); action?.f?.(); };
-function takePaper() { st.papers++; sfx.paper(); toast(`領到報紙！目前 ${st.papers} 份`); updateStatusBar(); }
-function sleepOn(b) {
-  // 連線時先問伺服器這張長椅有沒有被搶走
-  if (NET.send('bench', { i: BENCHES.indexOf(b), on: true }, res => res?.ok ? doSleep(b) : toast('慢了一步，長椅被搶走了'))) return;
-  doSleep(b);
-}
-function doSleep(b) {
-  if (mode === 'sleep') return;
-  mode = 'sleep'; bench = b; b.occ = st.avatar.name; sleepSpot = b;
-  if (st.papers > 0) st.papers--;
-  pos.set(b.x, 0, b.z); lieDown(me, 'bench', b);
-  zzz.visible = true; say(me, '套牢睡公園中', 4);
-  updateStatusBar();
-}
-/** 長椅不夠就睡地上：原地鋪紙箱、蓋報紙 */
-function sleepGround() {
-  if (mode === 'sleep') return;
-  mode = 'sleep'; bench = null; sleepSpot = { x: pos.x, z: pos.z };
-  if (st.papers > 0) st.papers--;
-  me.root.position.copy(pos); me.root.rotation.y = yaw; lieDown(me, 'ground');
-  zzz.visible = true; say(me, '長椅滿了…睡地上', 4);
-  NET.send('ground', { on: true });
-  updateStatusBar();
-}
-function wake() {
-  const b = bench; mode = 'walk'; bench = null; sleepSpot = null; zzz.visible = false;
-  lieDown(me, null);
-  if (b) {
-    b.occ = null;
-    pos.set(b.x + Math.sin(b.r) * 1.4, 0, b.z + Math.cos(b.r) * 1.4);   // 從長椅正面起身
-    NET.send('bench', { i: BENCHES.indexOf(b), on: false }, () => {});
-  } else NET.send('ground', { on: false });
-}
+function takePaper() { st.papers++; if (bag.sel === 'grass') { bag.sel = 'paper'; saveBag(); } sfx.paper(); toast(`領到報紙！目前 ${st.papers} 份`); updateStatusBar(); }
 let punchCd = 0;
 function punch() {
   if (mode !== 'walk' || punchCd > 0 || riding || me.drinkT > 0) return;
@@ -3548,8 +3773,6 @@ function loop() {
   } else if (mode === 'walk') {
     pushOut(pos); pos.y = inArena(pos) ? ARENA_Y : 0;
     me.root.position.copy(pos); me.root.rotation.y = yaw;
-  } else if (mode === 'sleep') {
-    zzz.position.set(sleepSpot.x, (bench ? 2.2 : 1.6) + Math.sin(now * 2) * 0.15, sleepSpot.z);
   }
   animChar(me, dt, moving);
 
@@ -3588,7 +3811,7 @@ function loop() {
   for (const s of STOCKS_DATA) s.anim?.(dt, now);
   // --- 跌停大樓冒煙 ---
   for (const s of STOCKS_DATA) if (s.pct <= -9.5 || (mood === 'bear' && s.pct <= -5)) { s.smokeT -= dt; if (s.smokeT <= 0) { s.smokeT = 0.45; smoke(s.x, s.top + 0.5, s.z, mood === 'bear' ? 0x222222 : 0x8a8a8a); } }
-  moodTick(dt, now); kusoTick(dt); park2Tick(dt); paintTick(dt);
+  moodTick(dt, now); kusoTick(dt); park2Tick(dt); paintTick(dt); sleepTick(dt);
   for (let i = fx.length - 1; i >= 0; i--) { const f = fx[i]; f.t += dt; f.up(dt); if (f.t >= f.life) { scene.remove(f.o); f.o.material.dispose(); fx.splice(i, 1); } }
 
   // --- 第三人稱鏡頭（斜後方跟隨） ---
@@ -3616,6 +3839,7 @@ function loop() {
     $('paintHud').classList.toggle('hidden', !(st.entered && inPaint(pos))); $('phPick').classList.toggle('hidden', !hasGun()); $('phPick').classList.toggle('flex', hasGun());
     const tp = hasGun() ? '射擊' : '揮拳'; if ($('tP').textContent !== tp) $('tP').textContent = tp;
     canvas.style.cursor = hasGun() ? 'crosshair' : '';
+    sleepUi(); sleepNear();
     if (riding && inArena(pos)) { toggleCar(false); paintRichBtns(); toast('擂台禁止開車，自動下車！'); }
     $('arenaTip').classList.toggle('hidden', !(st.entered && inArena(pos) && !hasGun()));
   }
@@ -3653,7 +3877,7 @@ function netConnect() {
   NET.sock = sock;
   sock.on('connect', () => { NET.online = true; tryJoin(); });
   sock.on('disconnect', () => {
-    NET.online = NET.joined = false; clearRemotes(); document.dispatchEvent(new Event('parknet'));
+    NET.online = NET.joined = false; sleepBusy = false; if (sleepInfo) sleepInfo.cut ??= Date.now(); clearRemotes(); document.dispatchEvent(new Event('parknet'));
     if (dodgeState.on) onDodge({ on: false, winners: [] }); if (boxState.on) clearBoxes();
     sys('與伺服器斷線，重新連線中…');
   });
@@ -3686,6 +3910,7 @@ function netConnect() {
   });
   sock.on('weapon', d => { const r = remotes.get(d?.id); if (r) { r.weapon = WEAPON[d.w] ? d.w : null; setWeapon(r.ch, r.weapon); } });
   sock.on('hit', onHit);
+  sock.on('sleep', onSleep); sock.on('tip', onTip);        // 別人躺下／醒來、路人接濟
   sock.on('fire_paintball', onFire); sock.on('hit_player', onPaintHit);   // 漆彈：別人開槍／有人被打中＋最新比分
   sock.on('dodge', onDodge); sock.on('boxes', onBoxes); sock.on('fist', d => fistGame.onNet(d));
   sock.on('stocks', applyMarket);
@@ -3693,15 +3918,14 @@ function netConnect() {
 /** 進城後且已連線才加入；斷線重連時會再跑一次 */
 function tryJoin() {
   if (!st.entered || !NET.online || NET.joined) return;
-  NET.sock.emit('join', { ...st.avatar }, res => {
+  NET.sock.emit('join', { ...st.avatar, sk: sleepKey, prev: NET.id }, res => {
     if (!res?.ok) { toast(res?.reason === 'full' ? '伺服器客滿，先用單機模式' : '加入失敗，先用單機模式'); return; }
     NET.joined = true; NET.id = res.id; document.dispatchEvent(new Event('parknet'));
     if (riding || st.rich) setTimeout(sendFlags, 300);
     Object.assign(paintScore, res.paint ?? { r: 0, g: 0 }); paintHud();
     if (held) { NET.send('move', { x: pos.x, y: pos.y, z: pos.z, yaw }); NET.send('weapon', { w: held }); }   // 斷線重連：把手上的武器補報給伺服器
-    if (mode === 'sleep') wake();
     clearRemotes(); res.players.forEach(addRemote);
-    onBenches(res.benches);
+    onBenches(res.benches); sleepRejoin(res.sleepPay);
     if (LOCAL.evt) { clearTimeout(LOCAL.evt.timer); LOCAL.evt = null; if (dodgeState.on) onDodge({ on: false, winners: [] }); if (boxState.on) clearBoxes(); }
     if (res.evt?.kind === 'dodge') onDodge({ on: true });
     if (res.evt?.kind === 'box') onBoxes({ on: true, landed: true, list: res.evt.list, npcs: res.evt.npcs });
@@ -3718,6 +3942,7 @@ function addRemote(p) {
   remotes.set(p.id, { name: p.name, title: p.title ?? '', avatar: p, rich: false, car: false, weapon: WEAPON[p.weapon] ? p.weapon : null, ch, pos: v.clone(), tgt: v, yaw: p.yaw, bench: -1 });
   ch.root.position.copy(v);
   if (WEAPON[p.weapon]) setWeapon(ch, p.weapon);
+  if (p.sleep) onSleep({ id: p.id, on: true, ...p.sleep });
   onFlags({ id: p.id, car: p.car, rich: p.rich });
 }
 /** 其他玩家的超跑／暴發戶狀態 */

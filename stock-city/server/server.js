@@ -25,7 +25,10 @@ const MAX_PLAYERS = 60;
 const BOUNDS = { x0: -58, x1: 74, z0: -60, z1: 36 };
 const ARENA = { x: 34, z: -20, h: 7 };
 const PARK = { x: 34, z: 10, w: 30, d: 30 };      // 睡公園區（閃綠棒、搶紙箱都在這）
-const BENCH_COUNT = 8;                     // 與前端 BENCHES 數量一致
+const BENCHES = [[30, 4], [38, 4], [30, 16], [38, 16], [31.4, 7], [36.6, 7], [31.4, 13], [36.6, 13]];   // 長椅 [x, z]，順序與前端 BENCHES 一致
+const BENCH_COUNT = BENCHES.length;
+// 睡公園掛網：每秒津貼、裝備倍率、單次上限（要和前端 8f 節一致）
+const SLEEP_RATE = 0.2, SLEEP_MAX = 8 * 3600, GEAR = { grass: 1, paper: 1.2, box: 1.5, tent: 2 }, TIP = 5;
 const BOT_BENCH = 3;                         // 這張長椅固定給「套牢阿伯」睡
 // 換裝選項（要和前端 park-online.html 一致）
 const SHIRTS = [0xe53935, 0x1e88e5, 0xfdd835, 0x43a047, 0x8e24aa, 0x222222, 0xf5f5f5];
@@ -97,12 +100,29 @@ const benchOwner = Array(BENCH_COUNT).fill(null);         // 每張長椅的佔�
 benchOwner[BOT_BENCH] = 'bot';
 const LOOK_KEYS = ['name', 'shirt', 'style', 'print', 'hat', 'prop', 'title', 'type', 'gender', 'animal', 'hair', 'orange'];
 const lookOf = p => Object.fromEntries(LOOK_KEYS.map(k => [k, p[k]]));
-const pub = p => ({ id: p.id, ...lookOf(p), weapon: p.weapon, car: p.car, rich: p.rich, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+const pub = p => ({ id: p.id, ...lookOf(p), sleep: p.sleep && { gear: p.sleep.gear, sec: Math.floor((Date.now() - p.sleep.sleepStartTime) / 1000) }, weapon: p.weapon, car: p.car, rich: p.rich, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
 const benchNames = () => benchOwner.map(o => (o === 'bot' ? '套牢阿伯' : o ? players.get(o)?.name ?? null : null));
 function freeBench(p) {
   if (p.bench >= 0 && benchOwner[p.bench] === p.id) benchOwner[p.bench] = null;
   p.bench = -1;                              // -1 站著、-2 睡地上、0 以上為長椅編號
 }
+
+/** 結算睡眠：只看伺服器的時間戳記，不受玩家分頁休眠影響 */
+function settleSleep(p) {
+  const s = p.sleep; if (!s) return null; p.sleep = null;
+  const raw = Math.floor((Date.now() - s.sleepStartTime) / 1000), sec = Math.max(0, Math.min(SLEEP_MAX, raw));
+  return { sec, coins: Math.floor(sec * SLEEP_RATE * GEAR[s.gear]), gear: s.gear, tips: s.tips, capped: raw >= SLEEP_MAX };
+}
+// 睡到一半斷線：先結算存著，同一台裝置（sk 隨機代碼）重連時補發；保留 24 小時、最多 500 筆，伺服器重啟就清空
+const sleepOwed = new Map();
+function oweSleep(sk, pay) {
+  if (!sk || !pay || pay.sec < 5) return;
+  const old = sleepOwed.get(sk); if (old) { pay.sec += old.sec; pay.coins += old.coins; pay.tips += old.tips; }
+  sleepOwed.delete(sk); sleepOwed.set(sk, { ...pay, t: Date.now() });
+  if (sleepOwed.size > 500) sleepOwed.delete(sleepOwed.keys().next().value);
+}
+function takeOwed(sk) { const o = sleepOwed.get(sk); if (!o) return null; sleepOwed.delete(sk); if (Date.now() - o.t > 86_400_000) return null; const { t, ...pay } = o; return pay; }
+let lastTipMsg = 0;
 
 const paintScore = { r: 0, g: 0 };           // 漆彈命中：r 多（紅）、g 空（綠）
 
@@ -118,18 +138,22 @@ function pushChat(m, keep = !m.bot) {
 const sysMsg = (text, keep = true) => pushChat({ sys: true, text }, keep);
 
 io.on('connection', sock => {
-  let p = null, lastChat = 0, lastPunch = 0; const lastFlex = {};
+  let p = null, sleepKey = '', lastTip = 0, lastChat = 0, lastPunch = 0; const lastFlex = {};
 
   sock.on('join', (d, ack) => {
     if (typeof ack !== 'function' || p) return;
+    // 換網路重連：伺服器還沒發現舊連線斷了，先把同一個頁面的舊連線收掉（順便結算睡眠、讓出長椅）
+    const sk = /^[0-9a-f]{32}$/.test(d?.sk) ? d.sk : '', ghost = sk && d.prev !== sock.id && players.get(d?.prev)?.sk === sk && io.sockets.sockets.get(d.prev);
+    if (ghost) ghost.disconnect(true);
     if (players.size >= MAX_PLAYERS) return ack({ ok: false, reason: 'full' });
     p = {
       id: sock.id,
       ...avatarOf(d),
-      x: 0, y: 0, z: 12, yaw: Math.PI, bench: -1, weapon: null, car: false, rich: false,
+      x: 0, y: 0, z: 12, yaw: Math.PI, bench: -1, sleep: null, weapon: null, car: false, rich: false,
     };
+    sleepKey = p.sk = sk;                      // 只留在伺服器，pub() 不會送出去
     players.set(sock.id, p);
-    ack({ ok: true, id: sock.id, players: [...players.values()].map(pub), benches: benchNames(), stocks: market, history, evt: evtSnapshot(), paint: paintScore });
+    ack({ ok: true, id: sock.id, players: [...players.values()].map(pub), benches: benchNames(), stocks: market, history, evt: evtSnapshot(), paint: paintScore, sleepPay: takeOwed(sleepKey) });
     sock.broadcast.emit('player', pub(p));
     sysMsg(`${p.name} 進入台股大公園`, false);
   });
@@ -143,7 +167,7 @@ io.on('connection', sock => {
 
   // 位置：前端每 0.1 秒送一次
   sock.on('move', d => {
-    if (!p) return;
+    if (!p || p.sleep) return;                 // 睡覺中位置鎖住，不能邊走邊領津貼
     p.x = num(d?.x, BOUNDS.x0, BOUNDS.x1, p.x);
     p.y = num(d?.y, 0, 60, p.y);
     p.z = num(d?.z, BOUNDS.z0, BOUNDS.z1, p.z);
@@ -161,23 +185,41 @@ io.on('connection', sock => {
     if (q) setTimeout(() => pushChat({ bot: true, name: '存股阿姨', text: `${NAMES[code]} 現在 ${q.price}，${pctTxt(q.pct)}` }), 1000);
   });
 
-  // 長椅：伺服器決定誰先搶到
-  sock.on('bench', (d, ack) => {
+  // 😴 睡公園：bench 為長椅編號（伺服器決定誰先搶到），-1 睡地上（bench 記為 -2）
+  sock.on('start_sleep', (d, ack) => {
     if (!p || typeof ack !== 'function') return;
-    const i = d?.i | 0;
-    if (d?.on) {
-      if (i < 0 || i >= BENCH_COUNT || (benchOwner[i] && benchOwner[i] !== p.id)) return ack({ ok: false });
-      freeBench(p); benchOwner[i] = p.id; p.bench = i;
-    } else freeBench(p);
-    ack({ ok: true });
-    io.emit('benches', benchNames());
+    if (p.sleep) return ack({ ok: false, reason: 'asleep' });
+    const i = Number.isInteger(d?.bench) ? d.bench : -1, had = p.bench >= 0;
+    if (i >= 0) {
+      if (!BENCHES[i] || Math.hypot(BENCHES[i][0] - p.x, BENCHES[i][1] - p.z) > 12) return ack({ ok: false, reason: 'far' });
+      if (benchOwner[i] && benchOwner[i] !== p.id) return ack({ ok: false, reason: 'taken' });
+      freeBench(p); benchOwner[i] = p.id; p.bench = i; [p.x, p.z] = BENCHES[i];
+    } else {
+      if (!inPark(p)) return ack({ ok: false, reason: 'far' });
+      freeBench(p); p.bench = -2;
+    }
+    p.y = 0; p.sleep = { sleepStartTime: Date.now(), gear: Object.hasOwn(GEAR, d?.gear ?? '') ? d.gear : 'grass', tips: 0 };
+    ack({ ok: true, x: p.x, z: p.z });
+    sock.broadcast.emit('sleep', { id: p.id, on: true, gear: p.sleep.gear, sec: 0 });
+    if (i >= 0 || had) io.emit('benches', benchNames());
   });
-
-  // 睡地上：不佔長椅，bench 記為 -2
-  sock.on('ground', d => {
-    if (!p) return;
-    if (d?.on) { const had = p.bench >= 0; freeBench(p); p.bench = -2; if (had) io.emit('benches', benchNames()); }
-    else if (p.bench === -2) p.bench = -1;
+  sock.on('wake_up', (d, ack) => {
+    if (!p?.sleep) return typeof ack === 'function' && ack({ ok: false });
+    const had = p.bench >= 0, pay = settleSleep(p); freeBench(p);
+    if (typeof ack === 'function') ack({ ok: true, ...pay });
+    sock.broadcast.emit('sleep', { id: p.id, on: false });
+    if (had) io.emit('benches', benchNames());
+  });
+  // 🪙 路人接濟：醒著的人丟 $5 給附近睡著的玩家（to = 'bot' 是 NPC 套牢阿伯）
+  sock.on('tip', (d, ack) => {
+    if (!p || typeof ack !== 'function') return;
+    const now = Date.now(); if (now - lastTip < 2000) return ack({ ok: false, reason: 'cd' });
+    const npc = d?.to === 'bot', q = npc ? { name: BOT_NAMES[0], x: BENCHES[BOT_BENCH][0], z: BENCHES[BOT_BENCH][1] } : players.get(d?.to);
+    if (p.sleep || !q || q === p || !(npc || q.sleep) || Math.hypot(q.x - p.x, q.z - p.z) > 7) return ack({ ok: false, reason: 'gone' });
+    lastTip = now; if (!npc) q.sleep.tips += TIP;
+    ack({ ok: true });
+    io.emit('tip', { from: p.id, name: p.name, to: npc ? 'bot' : q.id, n: TIP });
+    if (now - lastTipMsg > 4000) { lastTipMsg = now; sysMsg(`[接濟] ${p.name} 丟了 $${TIP} 給睡公園的 ${q.name}`, false); }
   });
 
   // 超跑／暴發戶狀態：廣播給其他人看（擂台裡不能開車）
@@ -378,7 +420,7 @@ io.on('connection', sock => {
     if (!p) return;
     fistLeave(p.id);
     if (evt?.kind === 'box') { const j = evt.boxes.findIndex(b => b.owner === p.id); if (j >= 0) freeBox(evt, j); }
-    const hadBench = p.bench >= 0;
+    const hadBench = p.bench >= 0; oweSleep(sleepKey, settleSleep(p));
     freeBench(p); players.delete(p.id);
     if (!players.size) paintScore.r = paintScore.g = 0;                      // 人都走光就重新計分
     io.emit('leave', { id: p.id });

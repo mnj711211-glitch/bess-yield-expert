@@ -62,13 +62,16 @@ Railway、Fly.io 也一樣：工作目錄設 `stock-city/server`、啟動 `npm s
 | 前端 → 伺服器 | `join` | 暱稱、上衣、頭飾（回傳目前玩家、長椅、行情、聊天紀錄） |
 | | `move` | x、y、z、yaw（每 0.1 秒） |
 | | `chat` | 文字（50 字內、0.6 秒 1 則） |
-| | `bench` | 長椅編號、躺下／起身（伺服器決定誰先搶到） |
+| | `start_sleep` | 睡公園 `{bench 長椅編號或 -1 睡地上, gear}`；伺服器記 `sleepStartTime`、鎖住位置、決定長椅誰先搶到 |
+| | `wake_up` | 醒來，伺服器依時間戳記回傳 `{sec, coins, gear, tips}`；斷線會先結算，重連時放在 join 回覆的 `sleepPay` |
+| | `tip` | 丟 $5 接濟附近睡著的人 `{to}` |
 | | `punch` | 出拳 |
 | | `fire_paintball` | 漆彈發射 `{n 序號, c 顏色 r/g, o 起點, v 速度}`；伺服器限流、檢查後轉給 70 公尺內的人 |
 | | `hit_player` | 漆彈命中回報 `{n, to}`；伺服器核對彈道後才計分 |
 | 伺服器 → 前端 | `state` | 全體位置（每 0.1 秒） |
 | | `player`／`leave` | 有人進來／離開 |
 | | `fire_paintball`／`hit_player` | 別人開槍／有人被打中＋最新比分 `score {r 多, g 空}` |
+| | `sleep`／`tip` | 別人躺下或醒來（裝備、已睡秒數）、有人接濟 |
 | | `chat`／`benches`／`punch`／`hit`／`stocks` | 聊天、長椅佔用、出拳動作、被打中、行情 |
 
 ## 目前還沒做
